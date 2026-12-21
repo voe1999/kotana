@@ -7,7 +7,9 @@ use crate::finding::{AllowDirectives, AllowState, Baseline, Finding};
 use crate::layers::check_dependencies;
 use crate::rule::{Check, Rule, SignalsCheck};
 use crate::signal_checks::check_signals;
-use crate::source::{Project, SourceFile, example_extension};
+use crate::source::{Project, SourceFile, SyntaxTree, example_extension};
+use crate::text_checks::{check_exists, check_terms};
+use crate::unique_names::check_unique;
 
 pub(crate) enum Scope {
     Everything,
@@ -29,18 +31,19 @@ pub(crate) fn prove(rule: &Rule, directives: &AllowDirectives) -> Vec<String> {
             if let Check::Files(policy) = &rule.check {
                 return check_paths(rule, policy, &[code.to_string()]);
             }
-            let Some(language) = example.language else {
+            let Some(path) = example.path.clone().or_else(|| {
+                example
+                    .language
+                    .map(|language| format!("example.{}", example_extension(language)))
+            }) else {
                 return Vec::new();
             };
-            let path = example
-                .path
-                .clone()
-                .unwrap_or_else(|| format!("example.{}", example_extension(language)));
+            let existing: Vec<String> = example.files.iter().chain([&path]).cloned().collect();
             let file = SourceFile::new(path, code.to_string());
             match &rule.check {
-                Check::Layers(_) | Check::Forbid(_) => Vec::new(),
+                Check::Layers(_) | Check::Forbid(_) | Check::Unique(_) => Vec::new(),
                 Check::Signals(limits) => check_signals(rule, limits, &[file]),
-                _ => check_source(rule, &file, file.parse().as_ref(), directives),
+                _ => check_file(rule, &file, file.parse().as_ref(), directives, &existing),
             }
         };
         for (index, bad) in example.bad.iter().enumerate() {
@@ -68,6 +71,20 @@ pub(crate) fn prove(rule: &Rule, directives: &AllowDirectives) -> Vec<String> {
     errors
 }
 
+fn check_file(
+    rule: &Rule,
+    file: &SourceFile,
+    tree: Option<&SyntaxTree>,
+    directives: &AllowDirectives,
+    existing: &[String],
+) -> Vec<Finding> {
+    match &rule.check {
+        Check::Terms(terms) => check_terms(rule, terms, file, tree),
+        Check::Exists(exists) => check_exists(rule, exists, file, tree, existing),
+        _ => check_source(rule, file, tree, directives),
+    }
+}
+
 pub(crate) fn run_check(
     project: &Project,
     rules: &[Rule],
@@ -76,7 +93,11 @@ pub(crate) fn run_check(
 ) -> Result<CheckReport> {
     let directives = AllowDirectives::new();
     let mut rule_errors: Vec<String> = rules.iter().flat_map(|rule| prove(rule, &directives)).collect();
-    let all_paths = project.relative_paths(crate::source::HiddenFiles::Skip);
+    let all_paths: Vec<String> = project
+        .relative_paths()
+        .into_iter()
+        .filter(|path| !path.starts_with(".kotana/"))
+        .collect();
     let paths: Vec<String> = match scope {
         Scope::Everything => all_paths.clone(),
         Scope::Only(targets) => {
@@ -85,41 +106,18 @@ pub(crate) fn run_check(
         }
     };
 
-    let source_rules: Vec<&Rule> = rules
-        .iter()
-        .filter(|rule| {
-            matches!(
-                rule.check,
-                Check::Names(_) | Check::Comments(_) | Check::Pattern(_) | Check::Required(_)
-            )
-        })
-        .collect();
-    let mut files_seen: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut allowed_names_seen: BTreeSet<(&str, String)> = BTreeSet::new();
-    let mut raw = Vec::new();
-    let mut loaded: BTreeMap<String, SourceFile> = BTreeMap::new();
-    for path in &paths {
-        let governing: Vec<&&Rule> = source_rules.iter().filter(|rule| rule.governs(path)).collect();
-        if governing.is_empty() {
-            continue;
-        }
-        let Some(file) = project.read(path).filter(|file| !file.is_generated()) else {
-            continue;
-        };
-        let tree = file.parse();
-        for rule in governing {
-            *files_seen.entry(rule.id.as_str()).or_insert(0) += 1;
-            raw.extend(check_source(rule, &file, tree.as_ref(), &directives));
-            if let Check::Names(names) = &rule.check
-                && !names.allowed_names.is_empty()
-            {
-                for name in allowed_names_present(names, &file, tree.as_ref()) {
-                    allowed_names_seen.insert((rule.id.as_str(), name));
-                }
-            }
-        }
-        loaded.insert(path.clone(), file);
-    }
+    let source_rules: Vec<&Rule> = rules.iter().filter(|rule| reads_each_file(&rule.check)).collect();
+    let existing: Vec<String> = if rules.iter().any(|rule| matches!(rule.check, Check::Exists(_))) {
+        project.relative_paths()
+    } else {
+        Vec::new()
+    };
+    let FilePass {
+        findings: mut raw,
+        files_seen,
+        allowed_names_seen,
+        loaded,
+    } = check_each_file(project, &source_rules, &paths, &directives, &existing);
     for rule in rules {
         let in_scope = |finding: &Finding| match scope {
             Scope::Everything => true,
@@ -134,6 +132,13 @@ pub(crate) fn run_check(
                         .filter(in_scope),
                 );
             }
+            Check::Unique(unique) => {
+                raw.extend(
+                    check_unique(rule, unique, project, &all_paths)
+                        .into_iter()
+                        .filter(in_scope),
+                );
+            }
             Check::Signals(limits) => {
                 let found = governed_signals(rule, limits, project, &all_paths, scope, &mut rule_errors);
                 raw.extend(found.into_iter().filter(in_scope));
@@ -144,7 +149,7 @@ pub(crate) fn run_check(
     if matches!(scope, Scope::Everything) {
         raw.extend(stale_allowed_names(rules, &allowed_names_seen));
         for rule in &source_rules {
-            if !files_seen.contains_key(rule.id.as_str()) {
+            if !files_seen.contains(rule.id.as_str()) {
                 rule_errors.push(format!("{}: matched no files; check `include`", rule.source_path));
             }
         }
@@ -170,6 +175,65 @@ pub(crate) fn run_check(
             0
         },
     })
+}
+
+fn reads_each_file(check: &Check) -> bool {
+    matches!(
+        check,
+        Check::Names(_)
+            | Check::Comments(_)
+            | Check::Docs(_)
+            | Check::Pattern(_)
+            | Check::Required(_)
+            | Check::Terms(_)
+            | Check::Exists(_)
+    )
+}
+
+struct FilePass<'rules> {
+    findings: Vec<Finding>,
+    files_seen: BTreeSet<&'rules str>,
+    allowed_names_seen: BTreeSet<(&'rules str, String)>,
+    loaded: BTreeMap<String, SourceFile>,
+}
+
+fn check_each_file<'rules>(
+    project: &Project,
+    source_rules: &[&'rules Rule],
+    paths: &[String],
+    directives: &AllowDirectives,
+    existing: &[String],
+) -> FilePass<'rules> {
+    let mut pass = FilePass {
+        findings: Vec::new(),
+        files_seen: BTreeSet::new(),
+        allowed_names_seen: BTreeSet::new(),
+        loaded: BTreeMap::new(),
+    };
+    for path in paths {
+        let governing: Vec<&'rules Rule> = source_rules.iter().copied().filter(|rule| rule.governs(path)).collect();
+        if governing.is_empty() {
+            continue;
+        }
+        let Some(file) = project.read(path).filter(|file| !file.is_generated()) else {
+            continue;
+        };
+        let tree = file.parse();
+        for rule in governing {
+            pass.files_seen.insert(rule.id.as_str());
+            pass.findings
+                .extend(check_file(rule, &file, tree.as_ref(), directives, existing));
+            if let Check::Names(names) = &rule.check
+                && !names.allowed_names.is_empty()
+            {
+                for name in allowed_names_present(names, &file, tree.as_ref()) {
+                    pass.allowed_names_seen.insert((rule.id.as_str(), name));
+                }
+            }
+        }
+        pass.loaded.insert(path.clone(), file);
+    }
+    pass
 }
 
 fn governed_signals(

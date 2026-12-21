@@ -91,7 +91,7 @@ fn a_swift_type_named_like_its_target_is_reported() {
     assert!(
         broken
             .stderr
-            .contains("[names] needs `deny` words, `module_name = \"forbidden\"`, or both"),
+            .contains("[names] needs `deny` words, a `words` vocabulary, or `module_name = \"forbidden\"`"),
         "{}",
         broken.stderr
     );
@@ -307,5 +307,55 @@ good = "fn parses_like_upstream() {}"
         2,
         "{}",
         outcome.stdout
+    );
+}
+
+#[test]
+fn a_vocabulary_names_the_words_outside_it() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "glossary",
+            r#"
+message = "Build type names from the glossary; add a word to docs/domain.md first."
+[names]
+words = ["Order", "line", "Invoice", "Customer"]
+roles = ["type"]
+[[example]]
+lang = "ts"
+bad = ["type OrderCache = {};", "interface InvoiceStoreManager {}"]
+good = ["type OrderLine = {};", "function cacheCustomer() {}"]
+"#,
+        )
+        .write(
+            "src/order.ts",
+            "export type OrderLine = { invoice: string };\nexport class InvoiceStoreStore {}\nexport function loadAll() {}\n",
+        );
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1, "{}{}", outcome.stdout, outcome.stderr);
+    let lines: Vec<&str> = outcome
+        .stdout
+        .lines()
+        .filter(|line| !line.starts_with("    |"))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "src/order.ts:2: [glossary] `InvoiceStoreStore` uses \"store\", not in `words`. Build type names from the glossary; add a word to docs/domain.md first."
+        ],
+        "{}",
+        outcome.stdout
+    );
+    fixture.rule(
+        "phrases",
+        "message = \"m\"\n[names]\nwords = [\"OrderLine\"]\n[[example]]\nlang = \"ts\"\nbad = \"type A = {};\"\n",
+    );
+    let broken = fixture.kotana(&["check"]);
+    assert!(
+        broken
+            .stderr
+            .contains("`words` lists single words; `OrderLine` is not one word"),
+        "{}",
+        broken.stderr
     );
 }

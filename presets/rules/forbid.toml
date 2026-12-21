@@ -1,4 +1,6 @@
 message = "The domain stays free of the async runtime: it takes what it needs as parameters, and the app passes the implementation in."
+# Check only these files' imports and manifests, such as the source without its tests:
+# include = ["packages/*/src/**", "packages/*/package.json"]
 
 [forbid]
 from = ["base-unit"]
@@ -8,3 +10,5 @@ transitive = true
 # conditional_imports = "allowed"
 # Units by path, as in [layers]:
 # units = { base-unit = "Domain/**" }
+# Allow a list instead of banning one, without `transitive`:
+# only = ["zod", "@acme/*"]

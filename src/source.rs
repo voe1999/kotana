@@ -51,15 +51,12 @@ impl Project {
         self.root.join(".kotana").join("baseline.json")
     }
 
-    pub(crate) fn relative_paths(&self, visibility: HiddenFiles) -> Vec<String> {
+    pub(crate) fn relative_paths(&self) -> Vec<String> {
         let mut walker = WalkBuilder::new(&self.root);
-        walker
-            .hidden(matches!(visibility, HiddenFiles::Skip))
-            .require_git(false)
-            .filter_entry(|entry| {
-                let name = entry.file_name().to_string_lossy();
-                !SKIPPED_DIRECTORIES.contains(&name.as_ref())
-            });
+        walker.hidden(false).require_git(false).filter_entry(|entry| {
+            let name = entry.file_name().to_string_lossy();
+            !SKIPPED_DIRECTORIES.contains(&name.as_ref())
+        });
         let mut paths: Vec<String> = walker
             .build()
             .filter_map(|entry| entry.ok())
@@ -79,11 +76,6 @@ impl Project {
         let text = std::fs::read_to_string(self.root.join(relative_path)).ok()?;
         Some(SourceFile::new(relative_path.to_string(), text))
     }
-}
-
-pub(crate) enum HiddenFiles {
-    Skip,
-    Include,
 }
 
 pub(crate) struct SourceFile {

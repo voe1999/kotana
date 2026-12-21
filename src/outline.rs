@@ -273,8 +273,13 @@ fn script_items(parent: &SyntaxNode, depth: usize, entries: &mut Vec<OutlineEntr
                 if node.field("declaration").is_some() || node.children().any(|child| is_script_declaration(&child)) {
                     let before = entries.len();
                     script_items(&node, depth, entries);
+                    let prefix = if node.children().any(|child| child.kind() == "default") {
+                        "export default"
+                    } else {
+                        "export"
+                    };
                     for item in entries.iter_mut().skip(before).filter(|item| item.depth == depth) {
-                        item.signature = format!("export {}", item.signature);
+                        item.signature = format!("{prefix} {}", item.signature);
                     }
                 }
             }

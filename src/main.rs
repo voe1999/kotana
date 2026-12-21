@@ -8,15 +8,18 @@ mod check;
 mod comments;
 mod declared_names;
 mod dependency_graph;
+mod doc_comments;
 mod file_checks;
 mod finding;
 mod function_shapes;
 mod imports;
 mod layers;
+mod manifests;
 mod map;
 mod native_rules;
 mod outline;
 mod presets;
+mod readable_text;
 mod rule;
 mod rule_file;
 mod rust_modules;
@@ -25,6 +28,10 @@ mod signal_checks;
 mod signals;
 mod source;
 mod string_literals;
+mod text_checks;
+mod text_tables;
+mod unique_names;
+mod unit_tables;
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -38,7 +45,7 @@ use check::{Scope, run_check};
 use finding::{AllowDirectives, Baseline};
 use rule_file::load_rules;
 use signals::SignalLimits;
-use source::{HiddenFiles, Project, SourceFile, SyntaxNode};
+use source::{Project, SourceFile, SyntaxNode};
 
 const ABOUT: &str = "Turns corrections into checks. Rules live in .kotana/rules/*.toml, one file per rule.";
 
@@ -251,7 +258,7 @@ fn list_rules(project: &Project) -> Result<ExitCode> {
     let rules = project_rules(project)?;
     let directives = AllowDirectives::new();
     let mut allow_counts: BTreeMap<String, usize> = BTreeMap::new();
-    for path in project.relative_paths(HiddenFiles::Skip) {
+    for path in project.relative_paths() {
         if let Some(file) = project.read(&path) {
             for (rule, count) in directives.count(&file.text) {
                 *allow_counts.entry(rule).or_insert(0) += count;
@@ -273,10 +280,7 @@ fn list_rules(project: &Project) -> Result<ExitCode> {
             }
         })
         .collect();
-    rows.extend(native_rules::native_rules(
-        project,
-        &project.relative_paths(HiddenFiles::Include),
-    ));
+    rows.extend(native_rules::native_rules(project, &project.relative_paths()));
     if rows.is_empty() {
         say!("no rules found");
         return Ok(ExitCode::SUCCESS);

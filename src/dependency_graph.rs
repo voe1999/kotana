@@ -1,11 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::process::Command;
 
-use regex::Regex;
-use serde_json::Value;
+use globset::GlobSet;
 
 use crate::imports::{Guard, imports};
-use crate::rule::{DevDependencies, Rule, TypeReferences, UnitSettings};
+use crate::manifests::{load_cargo, load_npm_units};
+use crate::rule::{Rule, TypeReferences, UnitSettings};
 use crate::rust_modules::module_references;
 use crate::script_aliases::{ScriptAliases, normalize};
 use crate::source::{Project, SourceFile, SyntaxNode, line_of};
@@ -50,10 +49,17 @@ pub(crate) struct DependencyGraph {
     pub notes: Vec<String>,
 }
 
-struct Scan<'scan> {
-    project: &'scan Project,
-    paths: Vec<&'scan String>,
-    layers: &'scan UnitSettings,
+pub(crate) struct Scan<'scan> {
+    pub project: &'scan Project,
+    pub paths: Vec<&'scan String>,
+    pub layers: &'scan UnitSettings,
+    pub include: Option<&'scan GlobSet>,
+}
+
+impl Scan<'_> {
+    pub(crate) fn reads_edges_of(&self, path: &str) -> bool {
+        self.include.is_none_or(|include| include.is_match(path))
+    }
 }
 
 pub(crate) fn dependency_graph(
@@ -66,12 +72,15 @@ pub(crate) fn dependency_graph(
         .iter()
         .filter(|path| !rule.exclude.is_match(path.as_str()))
         .collect();
-    let scan = Scan { project, paths, layers };
+    let scan = Scan {
+        project,
+        paths,
+        layers,
+        include: rule.include.as_ref(),
+    };
     let paths = &scan.paths;
     let mut graph = DependencyGraph::default();
-    load_cargo(&scan, &mut graph);
-    load_swift_units(paths, &mut graph);
-    load_npm_units(&scan, &mut graph);
+    load_units(&scan, &mut graph);
     load_imports(&scan, &mut graph);
     if !layers.path_units.is_empty() {
         load_rust_modules(&scan, &mut graph);
@@ -97,155 +106,30 @@ pub(crate) fn dependency_graph(
     graph
 }
 
-fn load_cargo(scan: &Scan, graph: &mut DependencyGraph) {
-    let Scan { project, paths, layers } = scan;
-    let development = layers.dev_dependencies;
-    let mut manifests: Vec<&String> = paths
-        .iter()
-        .copied()
-        .filter(|path| path.as_str() == "Cargo.toml" || path.ends_with("/Cargo.toml"))
-        .collect();
-    manifests.sort_by_key(|path| path.matches('/').count());
-    let mut covered_roots: Vec<String> = Vec::new();
-    let mut member_manifests: BTreeSet<String> = BTreeSet::new();
-    for manifest in manifests {
-        if member_manifests.contains(manifest.as_str()) {
-            continue;
-        }
-        let directory = manifest.trim_end_matches("Cargo.toml").trim_end_matches('/');
-        let inside_loaded_workspace = covered_roots
-            .iter()
-            .any(|root| root.is_empty() || directory == root || directory.starts_with(&format!("{root}/")));
-        if inside_loaded_workspace && !declares_workspace(project, manifest) {
-            continue;
-        }
-        let Some(metadata) = cargo_metadata(project, manifest) else {
-            graph.notes.push(format!("cargo metadata failed for {manifest}"));
-            continue;
-        };
-        if let Some(root) = metadata["workspace_root"]
-            .as_str()
-            .and_then(|root| project.relative(std::path::Path::new(root)))
-        {
-            covered_roots.push(root);
-        } else {
-            covered_roots.push(directory.to_string());
-        }
-        member_manifests.extend(read_cargo_metadata(project, &metadata, development, graph));
-    }
-}
-
-fn declares_workspace(project: &Project, manifest: &str) -> bool {
-    std::fs::read_to_string(project.root.join(manifest))
-        .ok()
-        .and_then(|text| text.parse::<toml::Table>().ok())
-        .is_some_and(|table| table.contains_key("workspace"))
-}
-
-fn cargo_metadata(project: &Project, manifest: &str) -> Option<Value> {
-    let run = |extra: &[&str]| {
-        Command::new("cargo")
-            .args(["metadata", "--format-version", "1", "--manifest-path"])
-            .arg(project.root.join(manifest))
-            .args(extra)
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .and_then(|output| serde_json::from_slice::<Value>(&output.stdout).ok())
-    };
-    run(&["--offline"]).or_else(|| run(&[])).or_else(|| run(&["--no-deps"]))
-}
-
-fn read_cargo_metadata(
+pub(crate) fn discovered_units(
+    rule: &Rule,
+    layers: &UnitSettings,
     project: &Project,
-    metadata: &Value,
-    development: DevDependencies,
-    graph: &mut DependencyGraph,
-) -> Vec<String> {
-    let mut manifests = Vec::new();
-    let empty = Vec::new();
-    let packages = metadata["packages"].as_array().unwrap_or(&empty);
-    let members: BTreeSet<&str> = metadata["workspace_members"]
-        .as_array()
-        .unwrap_or(&empty)
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    let names_by_id: BTreeMap<&str, &str> = packages
-        .iter()
-        .filter_map(|package| Some((package["id"].as_str()?, package["name"].as_str()?)))
-        .collect();
-    for package in packages
-        .iter()
-        .filter(|package| package["id"].as_str().is_some_and(|id| members.contains(id)))
-    {
-        let name = package["name"].as_str().unwrap_or_default().to_string();
-        let manifest = package["manifest_path"]
-            .as_str()
-            .and_then(|path| project.relative(std::path::Path::new(path)))
-            .unwrap_or_default();
-        let manifest_text = std::fs::read_to_string(project.root.join(&manifest)).unwrap_or_default();
-        for dependency in package["dependencies"].as_array().unwrap_or(&empty) {
-            let kind = dependency["kind"].as_str();
-            let is_development = kind == Some("dev");
-            if is_development && development == DevDependencies::Ignore {
-                continue;
-            }
-            let dependency_name = dependency["name"].as_str().unwrap_or_default().to_string();
-            graph.dependencies.push(Dependency {
-                from: name.clone(),
-                to: dependency_name.clone(),
-                line: manifest_line(&manifest_text, &dependency_name),
-                path: manifest.clone(),
-                kind: if is_development {
-                    EdgeKind::Development
-                } else {
-                    EdgeKind::Regular
-                },
-                through_type: None,
-            });
-        }
-        let directory = manifest
-            .trim_end_matches("Cargo.toml")
-            .trim_end_matches('/')
-            .to_string();
-        manifests.push(manifest.clone());
-        graph.units.push(Unit {
-            name,
-            directory,
-            manifest: Some(manifest),
-        });
-    }
-    for node in metadata["resolve"]["nodes"].as_array().unwrap_or(&empty) {
-        let Some(from) = node["id"].as_str().and_then(|id| names_by_id.get(id)) else {
-            continue;
-        };
-        graph.package_graph.entry(from.to_string()).or_default();
-        for dependency in node["deps"].as_array().unwrap_or(&empty) {
-            let Some(to) = dependency["pkg"].as_str().and_then(|id| names_by_id.get(id)) else {
-                continue;
-            };
-            let kinds = dependency["dep_kinds"].as_array().unwrap_or(&empty);
-            let built_by_dependents = kinds.iter().any(|kind| kind["kind"].as_str() != Some("dev"));
-            let target = if built_by_dependents {
-                &mut graph.package_graph
-            } else if development == DevDependencies::Include {
-                &mut graph.development_graph
-            } else {
-                continue;
-            };
-            target.entry(from.to_string()).or_default().insert(to.to_string());
-        }
-    }
-    manifests
+    paths: &[String],
+) -> DependencyGraph {
+    let scan = Scan {
+        project,
+        paths: paths
+            .iter()
+            .filter(|path| !rule.exclude.is_match(path.as_str()))
+            .collect(),
+        layers,
+        include: rule.include.as_ref(),
+    };
+    let mut graph = DependencyGraph::default();
+    load_units(&scan, &mut graph);
+    graph
 }
 
-fn manifest_line(manifest_text: &str, dependency: &str) -> usize {
-    let pattern = Regex::new(&format!(r#"^\s*"?{}"?\s*[=.]"#, regex::escape(dependency))).expect("escaped regex");
-    manifest_text
-        .lines()
-        .position(|line| pattern.is_match(line))
-        .map_or(0, |index| index + 1)
+fn load_units(scan: &Scan, graph: &mut DependencyGraph) {
+    load_cargo(scan, graph);
+    load_swift_units(&scan.paths, graph);
+    load_npm_units(scan, graph);
 }
 
 fn load_swift_units(paths: &[&String], graph: &mut DependencyGraph) {
@@ -269,31 +153,7 @@ fn load_swift_units(paths: &[&String], graph: &mut DependencyGraph) {
     }
 }
 
-fn load_npm_units(scan: &Scan, graph: &mut DependencyGraph) {
-    let Scan { project, paths, .. } = scan;
-    for manifest in paths
-        .iter()
-        .filter(|path| path.as_str() == "package.json" || path.ends_with("/package.json"))
-    {
-        let Ok(text) = std::fs::read_to_string(project.root.join(manifest.as_str())) else {
-            continue;
-        };
-        let Ok(package) = serde_json::from_str::<Value>(&text) else {
-            continue;
-        };
-        let Some(name) = package["name"].as_str() else { continue };
-        graph.units.push(Unit {
-            name: name.to_string(),
-            directory: manifest
-                .trim_end_matches("package.json")
-                .trim_end_matches('/')
-                .to_string(),
-            manifest: Some(manifest.to_string()),
-        });
-    }
-}
-
-fn unit_of(path: &str, layers: &UnitSettings, graph: &DependencyGraph) -> Option<String> {
+pub(crate) fn unit_of(path: &str, layers: &UnitSettings, graph: &DependencyGraph) -> Option<String> {
     if let Some(unit) = layers.path_units.iter().find(|unit| unit.globs.is_match(path)) {
         return Some(unit.name.clone());
     }
@@ -306,7 +166,9 @@ fn unit_of(path: &str, layers: &UnitSettings, graph: &DependencyGraph) -> Option
 }
 
 fn load_imports(scan: &Scan, graph: &mut DependencyGraph) {
-    let Scan { project, paths, layers } = scan;
+    let Scan {
+        project, paths, layers, ..
+    } = scan;
     let files: BTreeSet<&str> = paths.iter().map(|path| path.as_str()).collect();
     let aliases = ScriptAliases::load(&files, |path| project.read(path).map(|file| file.text));
     let mut found = Vec::new();
@@ -343,11 +205,13 @@ fn load_imports(scan: &Scan, graph: &mut DependencyGraph) {
             }
         }
     }
-    record(graph, found);
+    record(scan, graph, found);
 }
 
 fn load_rust_modules(scan: &Scan, graph: &mut DependencyGraph) {
-    let Scan { project, paths, layers } = scan;
+    let Scan {
+        project, paths, layers, ..
+    } = scan;
     let files: BTreeSet<&str> = paths.iter().map(|path| path.as_str()).collect();
     let mut found = Vec::new();
     for path in paths.iter().filter(|path| path.ends_with(".rs")) {
@@ -369,10 +233,11 @@ fn load_rust_modules(scan: &Scan, graph: &mut DependencyGraph) {
             }
         }
     }
-    record(graph, found);
+    record(scan, graph, found);
 }
 
-fn record(graph: &mut DependencyGraph, found: Vec<Dependency>) {
+pub(crate) fn record(scan: &Scan, graph: &mut DependencyGraph, mut found: Vec<Dependency>) {
+    found.retain(|dependency| scan.reads_edges_of(&dependency.path));
     for dependency in &found {
         graph
             .package_graph
@@ -390,7 +255,9 @@ struct TypeUses {
 }
 
 fn load_type_references(scan: &Scan, graph: &mut DependencyGraph) {
-    let Scan { project, paths, layers } = scan;
+    let Scan {
+        project, paths, layers, ..
+    } = scan;
     let mut owners: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut uses: Vec<TypeUses> = Vec::new();
     for path in paths.iter().filter(|path| path.ends_with(".swift")) {
@@ -436,7 +303,7 @@ fn load_type_references(scan: &Scan, graph: &mut DependencyGraph) {
             }
         }
     }
-    record(graph, found);
+    record(scan, graph, found);
 }
 
 fn top_level_type_name(node: &SyntaxNode) -> Option<String> {

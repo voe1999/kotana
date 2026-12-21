@@ -8,6 +8,7 @@ use regex::Regex;
 use serde::Deserialize;
 
 use crate::declared_names::NameRole;
+use crate::readable_text::{Form, Reading};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -85,6 +86,7 @@ pub(crate) struct Rule {
 pub(crate) struct Example {
     pub language: Option<SupportLang>,
     pub path: Option<String>,
+    pub files: Vec<String>,
     pub bad: Vec<String>,
     pub good: Vec<String>,
 }
@@ -98,6 +100,10 @@ pub(crate) enum Check {
     Layers(LayersCheck),
     Forbid(ForbidCheck),
     Signals(SignalsCheck),
+    Docs(DocsCheck),
+    Terms(TermsCheck),
+    Exists(ExistsCheck),
+    Unique(UniqueCheck),
 }
 
 impl Check {
@@ -111,15 +117,47 @@ impl Check {
             Check::Layers(_) => "layers",
             Check::Forbid(_) => "forbid",
             Check::Signals(_) => "signals",
+            Check::Docs(_) => "docs",
+            Check::Terms(_) => "terms",
+            Check::Exists(_) => "exists",
+            Check::Unique(_) => "unique",
         }
     }
 }
 
 pub(crate) struct NamesCheck {
     pub denied_words: Vec<Vec<String>>,
+    pub vocabulary: Option<BTreeSet<String>>,
     pub allowed_names: Vec<String>,
     pub roles: Vec<NameRole>,
     pub module_name: ModuleName,
+}
+
+pub(crate) struct DocsCheck {
+    pub roles: Vec<NameRole>,
+    pub params: bool,
+    pub exempt: Vec<String>,
+}
+
+pub(crate) struct TermsCheck {
+    pub names: Vec<(String, String)>,
+    pub forms: Vec<Form>,
+    pub skip_code_spans: Option<Regex>,
+    pub reading: Reading,
+}
+
+pub(crate) struct ExistsCheck {
+    pub regex: Regex,
+    pub each: Option<Regex>,
+    pub path: String,
+    pub ignore: Vec<String>,
+    pub min: usize,
+    pub reading: Reading,
+}
+
+pub(crate) struct UniqueCheck {
+    pub units: UnitSettings,
+    pub allowed: Vec<String>,
 }
 
 pub(crate) struct CommentsCheck {
@@ -151,9 +189,16 @@ pub(crate) struct Within {
 pub(crate) struct PatternCheck {
     pub source: String,
     pub matcher: PatternMatcher,
-    pub in_comments: bool,
+    pub in_comments: CommentReading,
     pub macro_calls: MacroCalls,
     pub within: Option<Within>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CommentReading {
+    Skip,
+    Include,
+    Only,
 }
 
 pub(crate) struct FilesCheck {
@@ -189,10 +234,24 @@ impl NamePatterns {
     }
 }
 
+pub(crate) enum ForbiddenModules {
+    Listed(NamePatterns),
+    Unlisted(NamePatterns),
+}
+
+impl ForbiddenModules {
+    pub(crate) fn covers(&self, module: &str) -> bool {
+        match self {
+            ForbiddenModules::Listed(banned) => banned.matches(module),
+            ForbiddenModules::Unlisted(allowed) => !allowed.matches(module),
+        }
+    }
+}
+
 pub(crate) struct ForbidCheck {
     pub units: UnitSettings,
     pub from: NamePatterns,
-    pub to: NamePatterns,
+    pub modules: ForbiddenModules,
     pub transitive: bool,
     pub conditional_imports: ConditionalImports,
 }

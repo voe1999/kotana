@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -10,22 +10,24 @@ use regex::Regex;
 use serde::Deserialize;
 
 use crate::declared_names::{ALL_NAME_ROLES, NameRole, words_of};
+use crate::doc_comments::DOCUMENTED_ROLES;
 use crate::rule::{
-    Check, CommentsCheck, ConditionalImports, DevDependencies, Example, FilesCheck, ForbidCheck, ItemMatcher,
-    LayersCheck, MacroCalls, ModuleName, NamePatterns, NamesCheck, PathUnit, PatternCheck, PatternMatcher, Reach, Rule,
-    Siblings, SignalsCheck, TypeReferences, UnitSettings, Unlisted, Within,
+    Check, CommentReading, CommentsCheck, DocsCheck, Example, FilesCheck, ItemMatcher, MacroCalls, ModuleName,
+    NamesCheck, PatternCheck, PatternMatcher, Rule, SignalsCheck, Within,
 };
 use crate::source::{contains_macro_call, language_named, macro_calls_as_function_calls};
+use crate::text_tables::{ExistsFile, TermsFile, compile_exists, compile_terms};
+use crate::unit_tables::{ForbidFile, LayersFile, UniqueFile, compile_forbid, compile_layers, compile_unique};
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum OneOrMany {
+pub(crate) enum OneOrMany {
     One(String),
     Many(Vec<String>),
 }
 
 impl OneOrMany {
-    fn into_vec(self) -> Vec<String> {
+    pub(crate) fn into_vec(self) -> Vec<String> {
         match self {
             OneOrMany::One(single) => vec![single],
             OneOrMany::Many(several) => several,
@@ -33,7 +35,7 @@ impl OneOrMany {
     }
 }
 
-fn one_or_many<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+pub(crate) fn one_or_many<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
     Ok(OneOrMany::deserialize(deserializer)?.into_vec())
 }
 
@@ -55,6 +57,10 @@ struct RuleFile {
     layers: Option<LayersFile>,
     forbid: Option<ForbidFile>,
     signals: Option<SignalsCheck>,
+    docs: Option<DocsFile>,
+    terms: Option<TermsFile>,
+    exists: Option<ExistsFile>,
+    unique: Option<UniqueFile>,
 }
 
 #[derive(Deserialize)]
@@ -66,6 +72,8 @@ struct ExampleFile {
     bad: Vec<String>,
     #[serde(default, deserialize_with = "one_or_many")]
     good: Vec<String>,
+    #[serde(default)]
+    files: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -78,6 +86,7 @@ struct NamesFile {
     #[serde(default)]
     allow: Vec<String>,
     roles: Option<Vec<NameRole>>,
+    words: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -89,12 +98,25 @@ struct CommentsFile {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct DocsFile {
+    roles: Option<Vec<NameRole>>,
+    #[serde(default = "documents_parameters")]
+    params: bool,
+    #[serde(default)]
+    exempt: Vec<String>,
+}
+
+fn documents_parameters() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PatternFile {
     syntax: Option<String>,
     regex: Option<String>,
     lang: Option<String>,
-    #[serde(default)]
-    in_comments: bool,
+    in_comments: Option<InComments>,
     within: Option<String>,
     marker: Option<String>,
     selector: Option<String>,
@@ -105,47 +127,6 @@ struct PatternFile {
 struct FilesFile {
     allow: Option<OneOrMany>,
     max_per_directory: Option<usize>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LayersFile {
-    #[serde(default)]
-    order: Vec<OneOrMany>,
-    #[serde(default)]
-    siblings: Siblings,
-    #[serde(default)]
-    unlisted: Unlisted,
-    #[serde(default)]
-    dev_dependencies: DevDependencies,
-    #[serde(default)]
-    units: BTreeMap<String, String>,
-    #[serde(default)]
-    may_use: BTreeMap<String, Vec<String>>,
-    #[serde(default)]
-    may_use_reach: Reach,
-    forbid: Option<toml::Value>,
-    #[serde(default)]
-    type_references: TypeReferences,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ForbidFile {
-    #[serde(deserialize_with = "one_or_many")]
-    from: Vec<String>,
-    #[serde(deserialize_with = "one_or_many")]
-    to: Vec<String>,
-    #[serde(default)]
-    transitive: bool,
-    #[serde(default)]
-    conditional_imports: ConditionalImports,
-    #[serde(default)]
-    dev_dependencies: DevDependencies,
-    #[serde(default)]
-    units: BTreeMap<String, String>,
-    #[serde(default)]
-    type_references: TypeReferences,
 }
 
 pub(crate) fn load_rules(directory: &Path, relative_directory: &str) -> Result<Vec<Rule>> {
@@ -182,18 +163,23 @@ pub(crate) fn parse_rule(id: &str, source_path: &str, text: &str) -> Result<Rule
         file.layers.is_some(),
         file.forbid.is_some(),
         file.signals.is_some(),
+        file.docs.is_some(),
+        file.terms.is_some(),
+        file.exists.is_some(),
+        file.unique.is_some(),
     ];
     if checks.iter().filter(|present| **present).count() != 1 {
         bail!(
-            "a rule needs exactly one of [names], [comments], [pattern], [required], [files], [layers], [forbid], [signals]"
+            "a rule needs exactly one of [names], [comments], [docs], [pattern], [required], [terms], [exists], [files], [layers], [forbid], [unique], [signals]"
         );
     }
     let check = if let Some(names) = file.names {
-        if names.deny.is_empty() && names.module_name == ModuleName::Allowed {
-            bail!("[names] needs `deny` words, `module_name = \"forbidden\"`, or both");
+        if names.deny.is_empty() && names.words.is_none() && names.module_name == ModuleName::Allowed {
+            bail!("[names] needs `deny` words, a `words` vocabulary, or `module_name = \"forbidden\"`");
         }
         Check::Names(NamesCheck {
             denied_words: names.deny.iter().map(|word| words_of(word)).collect(),
+            vocabulary: names.words.as_deref().map(vocabulary).transpose()?,
             allowed_names: names.allow,
             roles: names.roles.unwrap_or_else(|| ALL_NAME_ROLES.to_vec()),
             module_name: names.module_name,
@@ -226,30 +212,18 @@ pub(crate) fn parse_rule(id: &str, source_path: &str, text: &str) -> Result<Rule
             bail!("[signals] needs `file_lines`, `type_members`, or both");
         }
         Check::Signals(signals)
+    } else if let Some(docs) = file.docs {
+        Check::Docs(compile_docs(docs)?)
+    } else if let Some(terms) = file.terms {
+        Check::Terms(compile_terms(terms)?)
+    } else if let Some(exists) = file.exists {
+        Check::Exists(compile_exists(exists)?)
+    } else if let Some(unique) = file.unique {
+        Check::Unique(compile_unique(unique)?)
     } else {
         unreachable!("exactly one check is present")
     };
-    let examples = file
-        .example
-        .into_iter()
-        .map(|example| {
-            Ok(Example {
-                language: example.lang.as_deref().map(language_named).transpose()?,
-                path: example.path,
-                bad: example.bad,
-                good: example.good,
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let needs_proof = !matches!(check, Check::Layers(_) | Check::Forbid(_));
-    if needs_proof && examples.iter().all(|example| example.bad.is_empty()) {
-        bail!("add an [[example]] with `bad` code the rule must catch");
-    }
-    if !matches!(check, Check::Files(_) | Check::Layers(_) | Check::Forbid(_))
-        && examples.iter().any(|example| example.language.is_none())
-    {
-        bail!("every [[example]] needs `lang` (rust, swift, ts, tsx or js)");
-    }
+    let examples = compile_examples(file.example, &check)?;
     Ok(Rule {
         id: id.to_string(),
         message: file.message,
@@ -263,6 +237,83 @@ pub(crate) fn parse_rule(id: &str, source_path: &str, text: &str) -> Result<Rule
         examples,
         check,
     })
+}
+
+fn compile_examples(examples: Vec<ExampleFile>, check: &Check) -> Result<Vec<Example>> {
+    let examples = examples
+        .into_iter()
+        .map(|example| {
+            Ok(Example {
+                language: example.lang.as_deref().map(language_named).transpose()?,
+                path: example.path,
+                files: example.files,
+                bad: example.bad,
+                good: example.good,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let needs_proof = !matches!(check, Check::Layers(_) | Check::Forbid(_) | Check::Unique(_));
+    if needs_proof && examples.iter().all(|example| example.bad.is_empty()) {
+        bail!("add an [[example]] with `bad` code the rule must catch");
+    }
+    if !matches!(
+        check,
+        Check::Files(_) | Check::Layers(_) | Check::Forbid(_) | Check::Unique(_)
+    ) && examples
+        .iter()
+        .any(|example| example.language.is_none() && example.path.is_none())
+    {
+        bail!("every [[example]] needs `lang` (rust, swift, ts, tsx or js) or a `path` such as \"notes.md\"");
+    }
+    if !matches!(check, Check::Exists(_)) && examples.iter().any(|example| !example.files.is_empty()) {
+        bail!("an [[example]] lists `files` only for [exists], as the files that exist");
+    }
+    Ok(examples)
+}
+
+fn compile_docs(docs: DocsFile) -> Result<DocsCheck> {
+    let roles = docs.roles.unwrap_or_else(|| DOCUMENTED_ROLES.to_vec());
+    if let Some(role) = roles.iter().find(|role| !DOCUMENTED_ROLES.contains(role)) {
+        bail!(
+            "[docs] checks the roles type, function, variable and field; `{}` is not one of them",
+            format!("{role:?}").to_lowercase()
+        );
+    }
+    Ok(DocsCheck {
+        roles,
+        params: docs.params,
+        exempt: docs.exempt,
+    })
+}
+
+fn vocabulary(entries: &[String]) -> Result<BTreeSet<String>> {
+    entries
+        .iter()
+        .map(|entry| match words_of(entry).as_slice() {
+            [word] => Ok(word.clone()),
+            _ => bail!("`words` lists single words; `{entry}` is not one word"),
+        })
+        .collect()
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum InComments {
+    Flag(bool),
+    Word(String),
+}
+
+fn comment_reading(in_comments: Option<InComments>, matcher: &PatternMatcher) -> Result<CommentReading> {
+    let reading = match in_comments {
+        None | Some(InComments::Flag(false)) => CommentReading::Skip,
+        Some(InComments::Flag(true)) => CommentReading::Include,
+        Some(InComments::Word(word)) if word == "only" => CommentReading::Only,
+        Some(InComments::Word(word)) => bail!("`in_comments` is true, false or \"only\", not \"{word}\""),
+    };
+    if reading == CommentReading::Only && !matches!(matcher, PatternMatcher::Text(_)) {
+        bail!("`in_comments = \"only\"` reads comment text, so it needs a `regex`");
+    }
+    Ok(reading)
 }
 
 fn compile_pattern(pattern: PatternFile, table: &str) -> Result<PatternCheck> {
@@ -317,10 +368,11 @@ fn compile_pattern(pattern: PatternFile, table: &str) -> Result<PatternCheck> {
             })
         }
     };
+    let in_comments = comment_reading(pattern.in_comments, &matcher)?;
     Ok(PatternCheck {
         source,
         matcher,
-        in_comments: pattern.in_comments,
+        in_comments,
         macro_calls,
         within,
     })
@@ -391,68 +443,6 @@ fn compile_items(
                         "`within = \"{within}\"` is not a syntax node kind; `kotana tree <file>` shows the kinds"
                     )
                 })
-        })
-        .collect()
-}
-
-fn compile_units(units: &BTreeMap<String, String>) -> Result<Vec<PathUnit>> {
-    units
-        .iter()
-        .map(|(name, pattern)| {
-            Ok(PathUnit {
-                name: name.clone(),
-                pattern: pattern.clone(),
-                globs: compile_globs(std::slice::from_ref(pattern))?,
-            })
-        })
-        .collect()
-}
-
-fn compile_layers(layers: LayersFile) -> Result<LayersCheck> {
-    if layers.forbid.is_some() {
-        bail!(
-            "[[layers.forbid]] is now its own rule: move each ban to a file of its own with a [forbid] table and a message for that ban"
-        );
-    }
-    Ok(LayersCheck {
-        units: UnitSettings {
-            path_units: compile_units(&layers.units)?,
-            dev_dependencies: layers.dev_dependencies,
-            type_references: layers.type_references,
-        },
-        order: layers.order.into_iter().map(OneOrMany::into_vec).collect(),
-        siblings: layers.siblings,
-        unlisted: layers.unlisted,
-        may_use: allowed_units(&layers.may_use, layers.may_use_reach),
-    })
-}
-
-fn compile_forbid(forbid: ForbidFile) -> Result<ForbidCheck> {
-    Ok(ForbidCheck {
-        units: UnitSettings {
-            path_units: compile_units(&forbid.units)?,
-            dev_dependencies: forbid.dev_dependencies,
-            type_references: forbid.type_references,
-        },
-        from: NamePatterns(compile_globs(&forbid.from)?),
-        to: NamePatterns(compile_globs(&forbid.to)?),
-        transitive: forbid.transitive,
-        conditional_imports: forbid.conditional_imports,
-    })
-}
-
-fn allowed_units(table: &BTreeMap<String, Vec<String>>, reach: Reach) -> BTreeMap<String, BTreeSet<String>> {
-    table
-        .iter()
-        .map(|(unit, direct)| {
-            let mut allowed: BTreeSet<String> = BTreeSet::new();
-            let mut pending: Vec<&String> = direct.iter().collect();
-            while let Some(next) = pending.pop() {
-                if allowed.insert(next.clone()) && reach == Reach::Transitive {
-                    pending.extend(table.get(next).into_iter().flatten());
-                }
-            }
-            (unit.clone(), allowed)
         })
         .collect()
 }

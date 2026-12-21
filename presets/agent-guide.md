@@ -21,7 +21,7 @@ This repository's conventions are checks. `.kotana/rules/` holds one rule per co
 Make the correction a check, so the next agent cannot repeat it:
 
 1. If clippy, SwiftLint, ESLint or the Effect language service can express it, add it to their config with the fix in the message.
-2. Otherwise write `.kotana/rules/<rule-id>.toml`: a `message` that says the fix, one check table (`[names]`, `[pattern]`, `[required]`, `[comments]`, `[files]`, `[layers]`, `[forbid]` or `[signals]`), and an `[[example]]` with `bad` code it must catch and `good` code it must pass. `kotana tree <file>` prints the syntax tree for writing `syntax` patterns.
+2. Otherwise write `.kotana/rules/<rule-id>.toml`: a `message` that says the fix, one check table (`[names]`, `[comments]`, `[docs]`, `[pattern]`, `[required]`, `[terms]`, `[exists]`, `[files]`, `[layers]`, `[forbid]`, `[unique]` or `[signals]`), and an `[[example]]` with `bad` code it must catch and `good` code it must pass. `kotana tree <file>` prints the syntax tree for writing `syntax` patterns.
 3. Run `kotana check`. A rule whose examples fail is reported as broken; fix the rule, or the existing code it finds.
 
 A correction that no snippet can show goes in `taste.md` as one line.

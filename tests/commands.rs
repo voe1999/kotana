@@ -204,6 +204,51 @@ good = ["Features/Navigation/Destination.swift"]
 }
 
 #[test]
+fn hidden_files_are_checked_unless_git_ignores_them() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "no-tokens",
+            r#"
+message = "Read the token from the environment."
+include = ["**/*"]
+[pattern]
+regex = 'token=\w+'
+[[example]]
+lang = "rust"
+bad = "let line = \"token=abc\";"
+good = "let line = std::env::var(\"TOKEN\");"
+"#,
+        )
+        .rule(
+            "npmrc",
+            "message = \"Keep the registry setting.\"\ninclude = [\".npmrc\"]\n[required]\nregex = 'registry='\n[[example]]\nlang = \"rust\"\nbad = \"let a = 1;\"\ngood = \"let a = \\\"registry=x\\\";\"\n",
+        )
+        .write(".gitignore", ".secrets/\n")
+        .write(".npmrc", "token=abc\n")
+        .write(".claude/skills/check/scripts/run.ts", "const line = 'token=abc';\n")
+        .write(".secrets/local.env", "token=abc\n")
+        .write(".git/config", "token=abc\n");
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1, "{}{}", outcome.stdout, outcome.stderr);
+    let lines: Vec<&str> = outcome
+        .stdout
+        .lines()
+        .filter(|line| !line.starts_with("    |"))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ".claude/skills/check/scripts/run.ts:1: [no-tokens] Read the token from the environment.",
+            ".npmrc: [npmrc] nothing here matches `registry=`. Keep the registry setting.",
+            ".npmrc:1: [no-tokens] Read the token from the environment.",
+        ],
+        "{}",
+        outcome.stdout
+    );
+}
+
+#[test]
 fn a_closed_pipe_ends_output_quietly() {
     let fixture = Fixture::new();
     let body: String = (0..5000).map(|index| format!("struct Type{index} {{}}\n")).collect();

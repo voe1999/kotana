@@ -52,18 +52,18 @@ fn npm_packages_may_use_only_what_their_table_reaches() {
     fixture
         .rule(
             "boundaries",
-            "message = \"Follow the table.\"\n[layers.may_use]\n\"@x/content\" = []\n\"@x/capture\" = [\"@x/content\"]\n\"@x/agent\" = [\"@x/capture\"]\n",
+            "message = \"Follow the table.\"\n[layers.may_use]\n\"@x/orders\" = []\n\"@x/billing\" = [\"@x/orders\"]\n\"@x/web\" = [\"@x/billing\"]\n",
         )
-        .write("packages/content/package.json", "{\"name\": \"@x/content\"}")
-        .write("packages/capture/package.json", "{\"name\": \"@x/capture\"}")
-        .write("apps/agent/package.json", "{\"name\": \"@x/agent\"}")
-        .write("packages/content/src/post.ts", "import { intent } from \"@x/capture/intent\";\n")
-        .write("apps/agent/src/main.ts", "import { post } from \"@x/content\";\nimport { intent } from \"../../../packages/capture/src/intent\";\nimport { z } from \"zod\";\n");
+        .write("packages/orders/package.json", "{\"name\": \"@x/orders\"}")
+        .write("packages/billing/package.json", "{\"name\": \"@x/billing\"}")
+        .write("apps/web/package.json", "{\"name\": \"@x/web\"}")
+        .write("packages/orders/src/order.ts", "import { invoice } from \"@x/billing/invoice\";\n")
+        .write("apps/web/src/main.ts", "import { order } from \"@x/orders\";\nimport { invoice } from \"../../../packages/billing/src/invoice\";\nimport { z } from \"zod\";\n");
     let outcome = fixture.kotana(&["check"]);
     assert_eq!(outcome.code, 1, "{}", outcome.stderr);
     assert!(
         outcome.stdout.contains(
-            "packages/content/src/post.ts:1: [boundaries] `@x/content` may use only no other unit, not `@x/capture`."
+            "packages/orders/src/order.ts:1: [boundaries] `@x/orders` may use only no other unit, not `@x/billing`."
         ),
         "{}",
         outcome.stdout
@@ -199,37 +199,6 @@ fn a_path_unit_that_matches_no_files_is_reported() {
 }
 
 #[test]
-fn a_forbid_may_allow_imports_guarded_by_if() {
-    let fixture = Fixture::new();
-    let rule = |conditional: &str| {
-        format!(
-            "message = \"Shared code stays platform neutral.\"\n[forbid]\nunits = {{ shared = \"Shared/**\" }}\nfrom = [\"shared\"]\nto = [\"UIKit\", \"AppKit\"]\n{conditional}"
-        )
-    };
-    fixture
-        .rule("platform", &rule(""))
-        .write(
-            "Shared/Bridge.swift",
-            "import Foundation\n#if canImport(UIKit)\nimport UIKit\n#else\nimport AppKit\n#endif\n",
-        )
-        .write("Shared/Feed.swift", "import Foundation\nimport UIKit\n");
-    let outcome = fixture.kotana(&["check"]);
-    assert_eq!(outcome.stdout.matches("[platform]").count(), 3, "{}", outcome.stdout);
-
-    fixture.rule("platform", &rule("conditional_imports = \"allowed\"\n"));
-    let outcome = fixture.kotana(&["check"]);
-    assert_eq!(outcome.code, 1, "{}", outcome.stderr);
-    assert!(
-        outcome
-            .stdout
-            .contains("Shared/Feed.swift:2: [platform] `shared` must not depend on `UIKit`."),
-        "{}",
-        outcome.stdout
-    );
-    assert_eq!(outcome.stdout.matches("[platform]").count(), 1, "{}", outcome.stdout);
-}
-
-#[test]
 fn a_nested_cargo_workspace_excluded_from_the_root_is_still_a_unit() {
     let fixture = Fixture::new();
     fixture.write(
@@ -262,125 +231,6 @@ fn a_nested_cargo_workspace_excluded_from_the_root_is_still_a_unit() {
             .contains("tools/b/Cargo.toml:9: [layers] `b` depends on `a`, which sits in a higher layer."),
         "{}{}",
         outcome.stdout,
-        outcome.stderr
-    );
-}
-
-#[test]
-fn a_transitive_forbid_follows_dev_dependencies_only_on_the_first_hop() {
-    let fixture = Fixture::new();
-    fixture.write(
-        "Cargo.toml",
-        "[workspace]\nresolver = \"3\"\nmembers = [\"a\", \"b\", \"c\", \"d\"]\n",
-    );
-    write_crate(&fixture, "c", "c", "");
-    write_crate(&fixture, "b", "b", "\n[dev-dependencies]\nc = { path = \"../c\" }\n");
-    write_crate(&fixture, "d", "d", "\n[dependencies]\nc = { path = \"../c\" }\n");
-    write_crate(
-        &fixture,
-        "a",
-        "a",
-        "\n[dependencies]\nb = { path = \"../b\" }\n\n[dev-dependencies]\nd = { path = \"../d\" }\n",
-    );
-    fixture.rule(
-        "layers",
-        "message = \"a must not reach c.\"\n[forbid]\ndev_dependencies = \"include\"\nfrom = \"a\"\nto = \"c\"\ntransitive = true\n",
-    );
-    let outcome = fixture.kotana(&["check"]);
-    assert_eq!(outcome.code, 1, "{}", outcome.stderr);
-    assert!(
-        outcome
-            .stdout
-            .contains("a/Cargo.toml: [layers] `a` reaches `c` through a -> d -> c."),
-        "{}",
-        outcome.stdout
-    );
-    assert_eq!(outcome.stdout.lines().count(), 1, "{}", outcome.stdout);
-}
-
-#[test]
-fn a_forbid_bans_a_crate_family_by_glob() {
-    let fixture = Fixture::new();
-    fixture.write(
-        "Cargo.toml",
-        "[workspace]\nresolver = \"3\"\nmembers = [\"editor-core\", \"editor-view\", \"mid\", \"store\", \"store-internal\"]\n",
-    );
-    write_crate(&fixture, "store-internal", "store-internal", "");
-    write_crate(
-        &fixture,
-        "store",
-        "store",
-        "\n[dependencies]\nstore-internal = { path = \"../store-internal\" }\n",
-    );
-    write_crate(
-        &fixture,
-        "mid",
-        "mid",
-        "\n[dependencies]\nstore = { path = \"../store\" }\n",
-    );
-    write_crate(
-        &fixture,
-        "editor-core",
-        "editor-core",
-        "\n[dependencies]\nmid = { path = \"../mid\" }\n",
-    );
-    write_crate(
-        &fixture,
-        "editor-view",
-        "editor-view",
-        "\n[dependencies]\nstore-internal = { path = \"../store-internal\" }\n",
-    );
-    fixture.rule(
-        "layers",
-        "message = \"The editor stays storage free.\"\n[forbid]\nfrom = \"editor-*\"\nto = \"store*\"\ntransitive = true\n",
-    );
-    let outcome = fixture.kotana(&["check"]);
-    assert_eq!(outcome.code, 1, "{}", outcome.stderr);
-    assert!(
-        outcome.stdout.contains(
-            "editor-core/Cargo.toml: [layers] `editor-core` reaches `store` through editor-core -> mid -> store."
-        ),
-        "{}",
-        outcome.stdout
-    );
-    assert!(
-        outcome
-            .stdout
-            .contains("editor-view/Cargo.toml:7: [layers] `editor-view` must not depend on `store-internal`."),
-        "{}",
-        outcome.stdout
-    );
-    assert_eq!(outcome.stdout.lines().count(), 2, "{}", outcome.stdout);
-}
-
-#[test]
-fn a_forbid_names_its_units_and_the_old_table_says_where_it_moved() {
-    let fixture = Fixture::new();
-    fixture
-        .rule(
-            "typo",
-            "message = \"No UI in the core.\"\n[forbid]\nfrom = [\"Kore\"]\nto = [\"UIKit\"]\n",
-        )
-        .write("Packages/Core/Sources/Core/Store.swift", "import UIKit\n");
-    let outcome = fixture.kotana(&["check"]);
-    assert_eq!(outcome.code, 1, "{}{}", outcome.stdout, outcome.stderr);
-    assert!(
-        outcome
-            .stdout
-            .contains("[typo] `from` matches no unit. Units found: Core"),
-        "{}",
-        outcome.stdout
-    );
-
-    fixture.rule(
-        "typo",
-        "message = \"No UI in the core.\"\n[layers]\norder = [\"Core\"]\n[[layers.forbid]]\nfrom = [\"Core\"]\nto = [\"UIKit\"]\n",
-    );
-    let outcome = fixture.kotana(&["check"]);
-    assert_eq!(outcome.code, 2, "{}{}", outcome.stdout, outcome.stderr);
-    assert!(
-        outcome.stderr.contains("[[layers.forbid]] is now its own rule"),
-        "{}",
         outcome.stderr
     );
 }
@@ -440,6 +290,40 @@ fn rust_path_units_inside_one_crate_are_linked_by_module_paths() {
         entry,
         [
             "src/main.rs:4: [entry-without-storage] `shop` must not depend on `storage`. The entry point reaches storage through the domain."
+        ],
+        "{}",
+        outcome.stdout
+    );
+}
+
+#[test]
+fn a_package_json_dependency_counts_for_the_layers_before_any_file_imports_it() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "boundaries",
+            "message = \"Follow the table.\"\n[layers]\norder = [\"@x/orders\", \"@x/billing\"]\n",
+        )
+        .write(
+            "packages/orders/package.json",
+            "{\n  \"name\": \"@x/orders\",\n  \"dependencies\": {\n    \"@x/billing\": \"*\"\n  }\n}\n",
+        )
+        .write(
+            "packages/billing/package.json",
+            "{\n  \"name\": \"@x/billing\",\n  \"dependencies\": {\n    \"@x/orders\": \"*\"\n  }\n}\n",
+        )
+        .write("packages/orders/src/order.ts", "export const order = 1;\n");
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1, "{}{}", outcome.stdout, outcome.stderr);
+    let lines: Vec<&str> = outcome
+        .stdout
+        .lines()
+        .filter(|line| !line.starts_with("    |"))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "packages/orders/package.json:4: [boundaries] `@x/orders` depends on `@x/billing`, which sits in a higher layer. Follow the table."
         ],
         "{}",
         outcome.stdout

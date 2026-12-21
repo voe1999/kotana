@@ -5,10 +5,11 @@ use ast_grep_language::SupportLang;
 
 use crate::comments::{COMMENT_KINDS, Comment, comments};
 use crate::declared_names::{DeclaredName, NameRole, declared_names, path_names, words_of};
+use crate::doc_comments::{DocRequirements, missing_docs};
 use crate::finding::{AllowDirectives, Finding};
 use crate::rule::{
-    Check, CommentsCheck, FilesCheck, ItemMatcher, MacroCalls, ModuleName, NamesCheck, PatternCheck, PatternMatcher,
-    Rule,
+    Check, CommentReading, CommentsCheck, DocsCheck, FilesCheck, ItemMatcher, MacroCalls, ModuleName, NamesCheck,
+    PatternCheck, PatternMatcher, Rule,
 };
 use crate::source::{SourceFile, SyntaxNode, SyntaxTree, line_of};
 
@@ -23,7 +24,14 @@ pub(crate) fn check_source(
         Check::Comments(policy) => check_comments(rule, policy, file, tree, directives),
         Check::Pattern(pattern) => check_pattern(rule, pattern, file, tree),
         Check::Required(pattern) => check_required(rule, pattern, file, tree),
-        Check::Files(_) | Check::Layers(_) | Check::Forbid(_) | Check::Signals(_) => Vec::new(),
+        Check::Docs(docs) => check_docs(rule, docs, file, tree),
+        Check::Files(_)
+        | Check::Layers(_)
+        | Check::Forbid(_)
+        | Check::Signals(_)
+        | Check::Terms(_)
+        | Check::Exists(_)
+        | Check::Unique(_) => Vec::new(),
     }
 }
 
@@ -51,36 +59,74 @@ fn check_names(rule: &Rule, names: &NamesCheck, file: &SourceFile, tree: Option<
             findings.push(Finding::at_line(&rule.id, file, candidate.line, message));
             continue;
         }
-        let Some(denied) = names
-            .denied_words
-            .iter()
-            .find(|denied| !denied.is_empty() && words.windows(denied.len()).any(|window| window == denied.as_slice()))
-        else {
+        let problems = name_problems(names, &words);
+        if problems.is_empty() {
             continue;
-        };
+        }
         if candidate.role == NameRole::File {
             if reported_path_names.contains(&candidate.name) {
                 continue;
             }
             reported_path_names.push(candidate.name.clone());
-            findings.push(Finding {
-                rule: rule.id.clone(),
-                path: file.path.clone(),
-                line: 0,
-                message: format!(
-                    "path name `{}` uses \"{}\". {}",
-                    candidate.name,
-                    denied.join(" "),
-                    rule.message
-                ),
-                excerpt: String::new(),
-            });
-            continue;
         }
-        let message = format!("`{}` uses \"{}\". {}", candidate.name, denied.join(" "), rule.message);
-        findings.push(Finding::at_line(&rule.id, file, candidate.line, message));
+        for problem in problems {
+            if candidate.role == NameRole::File {
+                findings.push(Finding {
+                    rule: rule.id.clone(),
+                    path: file.path.clone(),
+                    line: 0,
+                    message: format!("path name `{}` {problem}. {}", candidate.name, rule.message),
+                    excerpt: String::new(),
+                });
+            } else {
+                let message = format!("`{}` {problem}. {}", candidate.name, rule.message);
+                findings.push(Finding::at_line(&rule.id, file, candidate.line, message));
+            }
+        }
     }
     findings
+}
+
+fn name_problems(names: &NamesCheck, words: &[String]) -> Vec<String> {
+    let mut problems = Vec::new();
+    if let Some(denied) = names
+        .denied_words
+        .iter()
+        .find(|denied| !denied.is_empty() && words.windows(denied.len()).any(|window| window == denied.as_slice()))
+    {
+        problems.push(format!("uses \"{}\"", denied.join(" ")));
+    }
+    if let Some(vocabulary) = &names.vocabulary {
+        let mut unknown: Vec<&str> = Vec::new();
+        for word in words.iter().filter(|word| !vocabulary.contains(*word)) {
+            if !unknown.contains(&word.as_str()) {
+                unknown.push(word);
+            }
+        }
+        if !unknown.is_empty() {
+            let listed: Vec<String> = unknown.iter().map(|word| format!("\"{word}\"")).collect();
+            problems.push(format!("uses {}, not in `words`", listed.join(", ")));
+        }
+    }
+    problems
+}
+
+fn check_docs(rule: &Rule, docs: &DocsCheck, file: &SourceFile, tree: Option<&SyntaxTree>) -> Vec<Finding> {
+    let (Some(tree), Some(language)) = (tree, file.language) else {
+        return Vec::new();
+    };
+    let wanted = DocRequirements {
+        roles: &docs.roles,
+        params: docs.params,
+        exempt: &docs.exempt,
+    };
+    missing_docs(tree, language, &file.text, &wanted)
+        .into_iter()
+        .map(|missing| {
+            let message = format!("{}. {}", missing.problem, rule.message);
+            Finding::at_line(&rule.id, file, missing.line, message)
+        })
+        .collect()
 }
 
 fn swift_target(file: &SourceFile) -> Option<String> {
@@ -160,9 +206,23 @@ fn rewritten_tree(pattern: &PatternCheck, file: &SourceFile) -> Option<SyntaxTre
 }
 
 fn comment_ranges(pattern: &PatternCheck, tree: Option<&SyntaxTree>) -> Vec<Range<usize>> {
-    match (tree, pattern.in_comments) {
-        (Some(tree), false) => comments(tree).into_iter().map(|comment| comment.bytes).collect(),
-        _ => Vec::new(),
+    let Some(tree) = tree else {
+        return Vec::new();
+    };
+    let found = comments(tree).into_iter().map(|comment| comment.bytes);
+    match pattern.in_comments {
+        CommentReading::Skip => found.collect(),
+        CommentReading::Include => Vec::new(),
+        CommentReading::Only => {
+            let mut code = Vec::new();
+            let mut after_last = 0;
+            for comment in found {
+                code.push(after_last..comment.start);
+                after_last = comment.end;
+            }
+            code.push(after_last..usize::MAX);
+            code
+        }
     }
 }
 

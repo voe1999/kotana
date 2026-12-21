@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::outline::{FileOutline, file_outline, keyed_entries, render_file};
 use crate::signals::{SignalLimits, signals};
-use crate::source::{self, HiddenFiles, Project, SourceFile};
+use crate::source::{self, Project, SourceFile};
 
 fn under_any(path: &str, prefixes: &[String]) -> bool {
     prefixes.is_empty()
@@ -25,7 +25,7 @@ pub(crate) fn print_map(
         return print_map_changes(project, prefixes, revision);
     }
     let outlines: Vec<FileOutline> = project
-        .relative_paths(HiddenFiles::Skip)
+        .relative_paths()
         .iter()
         .filter(|path| under_any(path, prefixes))
         .filter_map(|path| project.read(path))

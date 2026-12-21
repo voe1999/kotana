@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use crate::dependency_graph::{Dependency, DependencyGraph, EdgeKind, dependency_graph};
 use crate::finding::Finding;
 use crate::rule::{
-    Check, ConditionalImports, DevDependencies, ForbidCheck, LayersCheck, Rule, Siblings, UnitSettings, Unlisted,
+    Check, ConditionalImports, DevDependencies, ForbidCheck, ForbiddenModules, LayersCheck, Rule, Siblings,
+    UnitSettings, Unlisted,
 };
 use crate::source::Project;
 
@@ -218,12 +219,16 @@ fn judge_forbid(rule: &Rule, forbid: &ForbidCheck, graph: &DependencyGraph) -> V
     {
         let guarded_and_allowed =
             dependency.kind == EdgeKind::Conditional && forbid.conditional_imports == ConditionalImports::Allowed;
-        if forbid.from.matches(&dependency.from) && forbid.to.matches(&dependency.to) && !guarded_and_allowed {
+        if forbid.from.matches(&dependency.from) && forbid.modules.covers(&dependency.to) && !guarded_and_allowed {
+            let verdict = match forbid.modules {
+                ForbiddenModules::Listed(_) => "must not depend on",
+                ForbiddenModules::Unlisted(_) => "may depend only on what `only` lists, not on",
+            };
             findings.push(finding(
                 &dependency.path,
                 dependency.line,
                 format!(
-                    "`{}` must not depend on {}. {}",
+                    "`{}` {verdict} {}. {}",
                     dependency.from,
                     dependency.target(),
                     rule.message
@@ -235,7 +240,7 @@ fn judge_forbid(rule: &Rule, forbid: &ForbidCheck, graph: &DependencyGraph) -> V
         return findings;
     }
     for from in unit_names.iter().filter(|name| forbid.from.matches(name)) {
-        for chain in forbidden_chains(graph, from, |name| forbid.to.matches(name)) {
+        for chain in forbidden_chains(graph, from, |name| forbid.modules.covers(name)) {
             if chain.len() <= 2 {
                 continue;
             }

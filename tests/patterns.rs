@@ -307,3 +307,71 @@ fn the_skipped_tests_preset_passes_the_swiftui_disabled_modifier() {
         outcome.stdout
     );
 }
+
+#[test]
+fn a_regex_pattern_may_read_only_comments_and_prose() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "prose",
+            r#"
+message = "In prose, say end-to-end test, not the tool's name."
+include = ["**/*.ts", "**/*.md"]
+[pattern]
+regex = '\bplaywright\b'
+in_comments = "only"
+[[example]]
+lang = "ts"
+bad = "// start playwright first\nconst a = 1;"
+good = "import { chromium } from 'playwright-core';"
+[[example]]
+path = "notes.md"
+bad = "Run playwright before merging."
+"#,
+        )
+        .write(
+            "src/run.ts",
+            "import { chromium } from 'playwright-core';\n/**\n * Opens the playwright browser.\n */\nexport const run = () => chromium.launch({ name: 'playwright' }); // playwright\n",
+        )
+        .write("README.md", "# Tests\n\nThe end-to-end tests use playwright.\n");
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1, "{}", outcome.stderr);
+    assert_eq!(
+        outcome
+            .stdout
+            .lines()
+            .filter(|line| line.contains(": ["))
+            .collect::<Vec<_>>(),
+        [
+            "README.md:3: [prose] In prose, say end-to-end test, not the tool's name.",
+            "src/run.ts:3: [prose] In prose, say end-to-end test, not the tool's name.",
+            "src/run.ts:5: [prose] In prose, say end-to-end test, not the tool's name.",
+        ],
+        "{}",
+        outcome.stdout
+    );
+    fixture.rule(
+        "prose",
+        "message = \"m\"\n[pattern]\nsyntax = \"playwright\"\nlang = \"ts\"\nin_comments = \"only\"\n[[example]]\nlang = \"ts\"\nbad = \"playwright\"\n",
+    );
+    let syntax = fixture.kotana(&["check"]);
+    assert!(
+        syntax
+            .stderr
+            .contains("`in_comments = \"only\"` reads comment text, so it needs a `regex`"),
+        "{}",
+        syntax.stderr
+    );
+    fixture.rule(
+        "prose",
+        "message = \"m\"\n[pattern]\nregex = \"x\"\nin_comments = \"sometimes\"\n[[example]]\nlang = \"ts\"\nbad = \"// x\"\n",
+    );
+    let unknown = fixture.kotana(&["check"]);
+    assert!(
+        unknown
+            .stderr
+            .contains("`in_comments` is true, false or \"only\", not \"sometimes\""),
+        "{}",
+        unknown.stderr
+    );
+}
