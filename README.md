@@ -9,13 +9,13 @@ kotana covers what native linters cannot express: vague names, comments, single-
 Each release has prebuilt binaries for Linux (x86_64 and arm64, static) and macOS (Apple silicon):
 
 ```sh
-curl -fsSL https://github.com/voe1999/kotana/releases/download/v0.2.0/kotana-aarch64-apple-darwin.tar.gz | tar -xz -C ~/.local/bin kotana
+curl -fsSL https://github.com/voe1999/kotana/releases/download/v0.3.0/kotana-aarch64-apple-darwin.tar.gz | tar -xz -C ~/.local/bin kotana
 ```
 
 The archives are `kotana-<target>.tar.gz` with a `.sha256` next to each, for the targets `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl` and `aarch64-apple-darwin`. Anywhere else, build it:
 
 ```sh
-cargo install --git https://github.com/voe1999/kotana --tag v0.2.0 --locked
+cargo install --git https://github.com/voe1999/kotana --tag v0.3.0 --locked
 ```
 
 Releases follow semantic versioning, and each one's notes are on the GitHub release. Before 1.0, a change that can break an existing rule file, preset copy or command bumps the minor version; anything else bumps the patch. Presets are copies, so after upgrading, compare yours with `kotana preset <name>`.
@@ -447,7 +447,7 @@ Install a pinned release and run the check. In GitHub Actions:
 
 ```yaml
 - name: Install kotana
-  run: curl -fsSL https://github.com/voe1999/kotana/releases/download/v0.2.0/kotana-x86_64-unknown-linux-musl.tar.gz | sudo tar -xz -C /usr/local/bin kotana
+  run: curl -fsSL https://github.com/voe1999/kotana/releases/download/v0.3.0/kotana-x86_64-unknown-linux-musl.tar.gz | sudo tar -xz -C /usr/local/bin kotana
 - run: kotana check
 ```
 
