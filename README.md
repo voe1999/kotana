@@ -1,0 +1,342 @@
+# kotana
+
+kotana turns a correction into a check. When a person corrects how code is written, the correction becomes a rule file, and `kotana check` fails every time the mistake comes back. It reads Rust, Swift, TypeScript and JavaScript.
+
+kotana covers what native linters cannot express: vague names, comments, single-owner APIs, file policy and dependency layers. Anything clippy, cargo-deny, SwiftLint or ESLint can express belongs in their config instead; `kotana rules` lists both.
+
+## Install
+
+Each release has prebuilt binaries for Linux (x86_64 and arm64, static) and macOS (Apple silicon):
+
+```sh
+curl -fsSL https://github.com/voe1999/kotana/releases/download/v0.2.0/kotana-aarch64-apple-darwin.tar.gz | tar -xz -C ~/.local/bin kotana
+```
+
+The archives are `kotana-<target>.tar.gz` with a `.sha256` next to each, for the targets `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl` and `aarch64-apple-darwin`. Anywhere else, build it:
+
+```sh
+cargo install --git https://github.com/voe1999/kotana --tag v0.2.0 --locked
+```
+
+Releases follow semantic versioning, and each one's notes are on the GitHub release. Before 1.0, a change that can break an existing rule file, preset copy or command bumps the minor version; anything else bumps the patch. Presets are copies, so after upgrading, compare yours with `kotana preset <name>`.
+
+## Adopt it in a repository
+
+1. Copy the shared rules. `kotana preset` lists everything; `kotana preset <name>` prints one file.
+
+   ```sh
+   mkdir -p .kotana/rules
+   for rule in no-vague-names no-bucket-names no-comments no-skipped-tests no-swallowed-errors \
+       no-blanket-suppressions tests-name-the-error markdown-files; do
+     kotana preset rules/$rule.toml > .kotana/rules/$rule.toml
+   done
+   kotana preset rules/no-local-paths.toml | sed "s/your-name/$USER/g" > .kotana/rules/no-local-paths.toml
+   ```
+
+   `no-local-paths` bans the home directory of the user name in it; list every contributor's name in its regex.
+
+   Add the rules for each language the repository uses. A rule that matches no file is an error, so leave out the others.
+   - Rust: `rust-tests-assert`, `rust-typed-errors`
+   - Swift: `swift-tests-assert`, `swift-checked-concurrency`, `swift-type-shadows-module`
+   - TypeScript: `ts-tests-assert`; with Effect, also `ts-effect-typed-errors`
+
+2. Copy the native linter configs for the languages the repository uses:
+   - Rust: `rust/clippy.toml` and `rust/deny.toml` at the root. Merge `rust/Cargo-lints.toml` into the root `Cargo.toml`, and give every crate `[lints] workspace = true`.
+   - Swift: `swift/.swiftlint.yml`.
+   - TypeScript and JavaScript: `ts/eslint.config.js`. Its type-aware rules, such as `no-floating-promises`, need the `typescript-eslint` package and a `tsconfig.json`.
+   - Effect: `ts/tsconfig.effect.json`, which turns on the `@effect/language-service` diagnostics for typed errors, `try`/`catch` and `Effect.run*` inside effects, and the clock, randomness, timers, `fetch`, `process.env` and `console` read inside effects. Install `@effect/language-service`, add `"./tsconfig.effect.json"` to the root `tsconfig.json`'s `extends` list, and run `effect-language-service diagnostics --project tsconfig.json` in CI, which exits 1 on errors. A tsconfig with its own `plugins` list replaces the inherited one; then copy the `diagnosticSeverity` table into its `@effect/language-service` entry.
+
+3. Fit the rules to the repository: set `include`, `exclude` and the Markdown allowlist, write a `layers.toml` from `kotana preset rules/layers.toml` with the real package order, and add one `[forbid]` rule per ban from `kotana preset rules/forbid.toml`. `no-hidden-inputs` keeps code from reading the clock, randomness, files, the network or the environment itself; set its `include` to the code that should take them as parameters, such as the domain.
+
+4. Run `kotana check`. Fix the findings, allow single lines with a reason, or record the rest with `kotana check --write-baseline` so only new findings fail.
+
+5. Tell the repository's agents how to work with it: append the agent guide to the instructions they read, and keep the taste file next to it.
+
+   ```sh
+   kotana preset agent-guide.md >> AGENTS.md
+   ```
+
+   The guide tells an agent to read `kotana map` before writing code, to run `kotana check` before finishing, how to answer a finding without weakening the rule or the baseline, and how to turn a person's correction into a rule. Use `CLAUDE.md` instead of `AGENTS.md` for Claude Code, and add the edit hook below so findings reach the agent as it writes.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `kotana check` | Runs `.kotana/rules/*.toml`. Exit 0: clean. Exit 1: findings. Exit 2: a broken rule. |
+| `kotana check <files>` | Reports only on these files, for edit hooks. |
+| `kotana check --write-baseline` | Records current findings in `.kotana/baseline.json`. |
+| `kotana rules` | Lists kotana's rules and the rules in `Cargo.toml` lints, `clippy.toml`, `deny.toml`, `.swiftlint.yml`, `eslint.config.*`, `biome.json` and the `@effect/language-service` settings in `tsconfig*.json`. |
+| `kotana map [paths]` | Outlines types, traits, protocols, interfaces and signatures, then signals. In TypeScript, a const that holds a function with parameters, directly or wrapped in a call such as `Effect.fn("name")(function* (id) …)`, is outlined as a function, and the members of an object type in a type alias or in a class's `extends` clause, such as an Effect `Context.Service` interface or `Schema.Class` fields, are listed under it. Signals: oversized files, oversized types, contracts with one implementation, function bodies copied verbatim (5 lines or more), grouped by the files that share them, three or more parameters that travel together through three or more differently named functions, methods that only pass their parameters on to a method of the same name, a top-level function defined under the same name in two or more files of one crate, Swift target or `src` package when at least one copy is private to its file (Rust without `pub`, TypeScript without `export`, Swift `private` or `fileprivate`), and a string format spelled out in three or more files outside tests: a literal of 8 characters or more that is interpolated, joined with `+`, or holds a URL, compared by its text before the first interpolation. |
+| `kotana map --since <rev>` | Shows only the declarations added or removed since a git revision. A file git sees as renamed is compared with its old path. |
+| `kotana preset [name]` | Lists the presets or prints one. |
+| `kotana tree <file>` | Prints a file's syntax tree, for writing `syntax` patterns. |
+
+`-C <dir>` runs in another directory. `--rules <dir>` reads rules from another directory, to try rules without writing into a repository.
+
+## Turning a correction into a rule
+
+1. Decide where the rule belongs. If a native linter can express it, put it there with the fix in its message: clippy `disallowed-methods` with a `reason`, a SwiftLint `custom_rules` entry with a `message`, an ESLint `no-restricted-syntax` selector with a `message`. Otherwise write a kotana rule.
+2. Write one rule per fix. Two bans with the same fix are one rule; two fixes are two rules.
+3. Write the message as the fix, not only the ban: "Time comes from the injected Clock; take it as a parameter."
+4. Add a `bad` example of the mistake and a `good` example of the fix. kotana runs them before trusting the rule, and a rule whose `bad` passes or whose `good` fails is a broken rule.
+5. Run `kotana check` and deal with the existing findings.
+
+Judgment calls that have no failing snippet stay as prose in `taste.md`. When the same call is made twice, try to make it a rule.
+
+## Rule files
+
+One rule per file in `.kotana/rules/`. The file name is the rule id.
+
+```toml
+message = "Time comes from the injected Clock; take it as a parameter."
+include = ["Packages/**/*.swift"]
+exclude = ["**/SystemClock.swift"]
+
+[pattern]
+syntax = "Date.now"
+lang = "swift"
+
+[[example]]
+lang = "swift"
+bad = "let started = Date.now"
+good = "let started = clock.now"
+```
+
+| Key | Meaning |
+| --- | --- |
+| `message` | Shown with every finding. Name the fix. |
+| `include` | Globs of files the rule checks. Default: every Rust, Swift, TypeScript and JavaScript file. |
+| `exclude` | Globs to skip. Owner files of a single-owner API go here. |
+| `[[example]]` | `lang` (`rust`, `swift`, `ts`, `tsx`, `js`), `bad` and `good`, each a string or a list. `path` checks the code as that file, for a rule that depends on where code lives; the default is `example.<ext>`. Every rule except `layers` and `forbid` needs at least one `bad`. For `files` rules the examples are paths and need no `lang`. |
+
+kotana skips generated files: a file whose first five lines hold a comment saying `@generated`, `Generated by`, `Code generated`, `auto-generated` or `DO NOT EDIT` is neither checked nor mapped.
+
+In globs, `*` stays inside one directory and `**` crosses directories: `Features/*.swift` matches `Features/Feed.swift` but not `Features/Feed/Model.swift`.
+
+Each rule has exactly one check.
+
+### `[names]`
+
+Bans words in declared names. Names are split into words (`ReconnectManager` is `reconnect` + `manager`), so `deny = ["manager"]` does not match `management`.
+
+```toml
+[names]
+deny = ["manager", "helper", "utils"]
+allow = ["CallbackHandler"]
+roles = ["type", "function", "module", "file"]
+```
+
+`roles` picks what is checked: `type`, `function`, `module`, `field`, `variable`, `parameter`, `case` (enum cases and variants), `file` (every directory and the file name in the path). Default: all. `allow` lists exact names that pass, which makes the rule file the register of its exceptions: an `allow` entry that no declaration has any more is reported, so the list only shrinks.
+
+`module_name = "forbidden"` also reports a name equal to the name of its module, compared word by word. A Swift type named like its SwiftPM target (`Sources/<Target>/`) shadows the module, so `Hashtag.Name` stops resolving when the target `Hashtag` declares `struct Hashtag`; the `swift-type-shadows-module` preset checks this. Only SwiftPM targets count as modules: in Rust and TypeScript, `regex::Regex` is idiomatic and harmless. With `module_name`, `deny` may be left out.
+
+A word that is a vague bucket as a type or directory but plain English in a function name (`Common/` against `infersSourceFromCommonHosts`) goes in a second rule with fewer roles, as the presets do with `no-vague-names` and `no-bucket-names`.
+
+### `[comments]`
+
+Every comment fails unless it matches one of the `allow` regexes. `kotana-allow:` comments always pass. Consecutive `//` lines in the same column, alone on their lines, are one comment, tested by their first line, so an allowed note can run over several lines.
+
+```toml
+[comments]
+allow = ['^//\s*SAFETY:', '^//\s*swiftlint:']
+```
+
+### `[pattern]`
+
+Either an ast-grep `syntax` pattern in one language, or a `regex` over the file text.
+
+```toml
+[pattern]
+syntax = "UIView.animate($$$ARGS)"
+lang = "swift"
+```
+
+```toml
+[pattern]
+regex = '\bTask\.sleep\b'
+in_comments = false
+```
+
+Patterns match syntax, not types. A name the compiler infers never appears in the text: Swift `.default()` where the type comes from context, a Rust `use` alias, a TypeScript re-export or destructured import. To ban such an API completely, wrap it in a type of your own and ban the original with a type-aware native check (clippy `disallowed-methods`, typescript-eslint), or accept that the rule covers the spelled-out form.
+
+A node that does not parse on its own, such as a Rust match arm, is matched by writing the code around it and naming the node's kind in `selector`:
+
+```toml
+[pattern]
+syntax = "match $X { Err(_) => {} }"
+selector = "match_arm"
+lang = "rust"
+```
+
+Rust macro arguments are parsed as call arguments when the pattern contains a macro call, so `assert_eq!($A, $A)` finds an assertion whose two sides are the same expression.
+
+A `syntax` pattern for `ts` also matches `.tsx` files. A `regex` skips matches inside comments unless `in_comments = true`, and with `include = ["**/*"]` it checks any text file, not only code.
+
+### `[required]`
+
+The opposite of `[pattern]`, with the same keys: every included file must match at least once, or the whole file fails. Use it for a property every file in a place must have.
+
+```toml
+message = "Platform-neutral Swift belongs in Shared/, not AppMac/."
+include = ["AppMac/**/*.swift"]
+
+[required]
+syntax = "import AppKit"
+lang = "swift"
+```
+
+The `bad` example is code without the match; the `good` example has it. A file that is right to lack it goes in `exclude`.
+
+With `within`, the check applies to each item instead of each file. `within` is a syntax node kind (`kotana tree <file>` shows them) or a syntax pattern, in `lang`. `marker` is an optional regex an item must match to be checked; it reads the item's attributes and head, everything before its body, so a function that mentions `#[test]` in its body is not a test. Each checked item without a match is a finding at the item.
+
+```toml
+message = "A test must assert."
+
+[required]
+within = "function_item"
+marker = '#\[test\]'
+regex = '\bassert(_eq|_ne)?!'
+lang = "rust"
+```
+
+The presets `rust-tests-assert`, `swift-tests-assert` and `ts-tests-assert` ship this shape for each language. `ts-tests-assert` reads Vitest, Jest and `@effect/vitest` tests: `it`, `test`, their `.only`, `.concurrent`, `.fails`, `.each(…)`, `.skipIf(…)` and `.runIf(…)` forms, and `it.effect`, `it.live`, `it.scoped` and `it.scopedLive`. `it.prop` and `it.effect.prop` are left out, as a property can fail by returning `false`. An Effect test that only checks that an effect fails, with `yield* Effect.flip(…)`, is flagged too: assert on the error it returns.
+
+A test that asserts through a function of its own passes when the regex also matches that call, so name such functions for what they do, `assert_same(a, b)` rather than `same(a, b)`, and widen the regex to `'\bassert\w*!?\s*(::<[^()\n]*>)?\('`, which also accepts a generic helper called with a turbofish, such as `assert_send_sync::<T>()`. Swift's word is `expect`: `expectSame(_:_:)`, which `swift-tests-assert` accepts.
+
+### `[files]`
+
+Governs which files may exist. `include` is required.
+
+```toml
+include = ["**/*.md"]
+
+[files]
+allow = ["README.md", "PLAN.md"]
+max_per_directory = 10
+```
+
+With `allow`, every included file not in it fails; `allow = []` bans them all. `max_per_directory` fails a directory with more included files than the limit.
+
+### `[layers]`
+
+Enforces the Dependency Rule: units form layers, and a unit may depend only on the layers below it. When a lower unit needs something from a higher one, the fix is to invert the dependency: the lower unit declares the interface it needs, and the higher one passes an implementation in.
+
+kotana finds the units itself:
+
+- Rust: workspace crates, through `cargo metadata`, including the crates of a workspace nested inside another one. Edges come from the manifests, so transitive bans see crates outside the workspace too.
+- Rust modules: when `units` splits a crate by path, files in it depend on each other through module paths: `crate::`, `self::`, `super::` and child modules, in `use` lines and in code. Paths inside macro arguments are not seen.
+- Swift: each `Sources/<Module>` directory. Edges come from `import` lines; test targets are not units.
+- TypeScript and JavaScript: each `package.json` with a `name`. Edges come from `import`, `export … from`, `import()` and `require()`; relative paths that reach into another unit count, and so do `compilerOptions.paths` aliases such as `@/*`, read from the nearest `tsconfig.json` and the local files it `extends`. An alias that points into `node_modules` names the package.
+- `units` adds units by path, such as Xcode app targets or the layer directories of one target.
+- With `type_references = "include"`, a Swift file also depends on every unit whose Swift files declare, at top level, a type it names. Directories in one Swift target never import each other, so this is how their layers are checked. A type declared in the file's own unit wins.
+
+```toml
+message = "Each package uses only the packages below it."
+
+[layers]
+order = [
+  "Model",
+  ["Storage", "Networking"],
+  "Core",
+  "App",
+]
+siblings = "forbidden"
+unlisted = "error"
+dev_dependencies = "ignore"
+units = { App = "App/**" }
+
+[layers.may_use]
+"@acme/checkout" = ["@acme/cart"]
+```
+
+| Key | Meaning |
+| --- | --- |
+| `units` | Extra units by path glob. A glob that matches no files is reported. |
+| `order` | Layers from the bottom up. A unit may depend only on units in earlier entries. A list is one layer. |
+| `siblings` | `forbidden` (default) or `allowed`: whether units in the same layer may depend on each other. |
+| `unlisted` | `error` (default) or `ignore`: whether a unit missing from `order` and `may_use` fails. Only a unit that depends on another unit or is used by one fails; one with no such edges, such as a crate that `units` splits completely, cannot break the order. |
+| `dev_dependencies` | `ignore` (default) or `include` for Cargo dev-dependencies. |
+| `may_use` | Per unit, the only other units it may use. By default a unit may also use what those units may use; `may_use_reach = "direct"` turns that off. |
+| `type_references` | `ignore` (default) or `include`: whether Swift type references count as dependencies, as above. |
+
+A name in `order` or `may_use` that matches no unit is reported, so typos cannot hide a rule.
+
+### `[forbid]`
+
+Bans dependencies from units to any module, including libraries outside the repository. Each ban is its own rule with its own message, and finds units the same way as `[layers]`, with the same `units`, `type_references` and `dev_dependencies` keys.
+
+```toml
+message = "The core stays free of UI frameworks; the app target owns the UI."
+
+[forbid]
+from = ["Core"]
+to = ["UIKit", "AppKit"]
+conditional_imports = "allowed"
+```
+
+| Key | Meaning |
+| --- | --- |
+| `from` | Globs of units the ban applies to. A `from` that matches no unit is reported. |
+| `to` | Globs of modules they must not use, so `to = ["tokio*"]` bans a crate family. |
+| `transitive` | `true` also catches indirect paths and prints the chain. Dev-dependencies, when included, are followed only from the unit itself, as Cargo builds only those. |
+| `conditional_imports` | `forbidden` (default) or `allowed`: whether Swift imports inside an `#if` block count, for platform bridges such as `#if canImport(UIKit)`. |
+
+### `[signals]`
+
+Turns chosen `kotana map` signals into findings, so a file or type that grows past its limit fails `check` instead of waiting for someone to run `map`.
+
+```toml
+message = "Split the file by concern; an outline should answer where things are."
+include = ["crates/**/src/**"]
+
+[signals]
+file_lines = 500
+type_members = 40
+```
+
+| Key | Meaning |
+| --- | --- |
+| `file_lines` | Fails a source file with more lines than this. The finding is on line 1. |
+| `type_members` | Fails a type with more members than this, counted across its extensions and `impl` blocks within one crate, Swift target or package. The finding is on the type's declaration. |
+
+Set one or both. Record the files and types already over the limit with `--write-baseline`, so only those that cross it later fail. A baselined file stays quiet as it grows; lower the limit or fix it to tighten the rule. `kotana-allow: <rule-id> <reason>` on line 1 exempts a file, and on or above the declaration exempts a type.
+
+## Allowing a line
+
+Put a comment on the line or the line above:
+
+```rust
+// kotana-allow: no-vague-names the generated bindings require this name
+pub struct CallbackHandler;
+```
+
+The reason is required; an allow without one still fails. `kotana rules` counts the allows for each rule.
+
+`kotana map` reads one more id: `kotana-allow: one-implementation <reason>` on or above a trait, protocol or interface marks it as a deliberate seam. It is then listed under "acknowledged seams" with the reason instead of under signals.
+
+## Baseline
+
+`kotana check --write-baseline` records every current finding in `.kotana/baseline.json`, matched by rule, file and line text rather than line number. Later runs fail only on new findings. When a recorded finding is fixed, `kotana check` says so; write the baseline again so it cannot come back.
+
+## CI
+
+Install a pinned release and run the check. In GitHub Actions:
+
+```yaml
+- name: Install kotana
+  run: curl -fsSL https://github.com/voe1999/kotana/releases/download/v0.2.0/kotana-x86_64-unknown-linux-musl.tar.gz | sudo tar -xz -C /usr/local/bin kotana
+- run: kotana check
+```
+
+Pin the version, so a new release cannot change what CI enforces; upgrade it together with the preset copies. `kotana check` exits 1 on findings and 2 on a broken rule, and reads `.kotana/baseline.json` from the repository. `kotana map --since` needs the base revision in the clone, so check out with `fetch-depth: 0` to use it.
+
+## Hooks
+
+After an agent edits a file, check that file. For a Claude Code `PostToolUse` hook on `Edit|Write`, exit 2 sends the findings back to the agent:
+
+```sh
+file=$(jq -r '.tool_input.file_path // empty'); [ -n "$file" ] || exit 0
+kotana check "$file" 1>&2 || exit 2
+```
+
+Run the full `kotana check` before a commit and in CI, together with the native linters. Use `kotana map --since main` to review the names and signatures a change adds.

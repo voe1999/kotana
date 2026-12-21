@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnosticSeverity": {
+          "globalErrorInEffectFailure": "error",
+          "globalErrorInEffectCatch": "error",
+          "unknownInEffectCatch": "error",
+          "anyUnknownInErrorContext": "error",
+          "extendsNativeError": "error",
+          "tryCatchInEffectGen": "error",
+          "returnEffectInGen": "error",
+          "runEffectInsideEffect": "error",
+          "catchUnfailableEffect": "warning",
+          "globalDateInEffect": "error",
+          "globalRandomInEffect": "error",
+          "cryptoRandomUUIDInEffect": "error",
+          "globalTimersInEffect": "error",
+          "globalFetchInEffect": "error",
+          "processEnvInEffect": "error",
+          "globalConsoleInEffect": "error"
+        }
+      }
+    ]
+  }
+}

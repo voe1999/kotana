@@ -1,0 +1,10 @@
+message = "No new Markdown files. Put the fact in an existing document, or ask before adding one."
+include = ["**/*.md"]
+exclude = ["**/node_modules/**"]
+
+[files]
+allow = ["README.md"]
+
+[[example]]
+bad = ["docs/notes.md", "NOTES.md"]
+good = ["README.md"]

@@ -1,0 +1,44 @@
+[package]
+name = "kotana"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+description = "Turns corrections into checks: one rule file per correction, for Rust, Swift, TypeScript and JavaScript."
+repository = "https://github.com/voe1999/kotana"
+readme = "README.md"
+keywords = ["lint", "linter", "conventions", "ast-grep", "agents"]
+categories = ["development-tools", "command-line-utilities"]
+
+[dependencies]
+anyhow = "1.0.105"
+ast-grep-core = "0.51"
+ast-grep-language = { version = "0.51.4", default-features = false, features = ["tree-sitter-rust", "tree-sitter-swift", "tree-sitter-typescript", "tree-sitter-javascript"] }
+clap = { version = "4", features = ["derive"] }
+globset = "0.4.22"
+ignore = "0.4.35"
+regex = "1.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+toml = "1.2.3"
+yaml-rust2 = "0.13.2"
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+unreachable_pub = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+mem_forget = "deny"
+allow_attributes_without_reason = "deny"
+fn_params_excessive_bools = "warn"
+struct_excessive_bools = "warn"
+unwrap_used = "warn"
+unused_result_ok = "warn"
+match_wildcard_for_single_variants = "warn"
+should_panic_without_expect = "warn"
+too_many_lines = "warn"
+undocumented_unsafe_blocks = "warn"

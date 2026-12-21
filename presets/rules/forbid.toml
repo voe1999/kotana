@@ -1,0 +1,10 @@
+message = "The domain stays free of the async runtime: it takes what it needs as parameters, and the app passes the implementation in."
+
+[forbid]
+from = ["base-unit"]
+to = ["tokio*"]
+transitive = true
+# Let Swift imports inside #if blocks through, for platform bridges:
+# conditional_imports = "allowed"
+# Units by path, as in [layers]:
+# units = { base-unit = "Domain/**" }

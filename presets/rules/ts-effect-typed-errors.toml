@@ -1,0 +1,22 @@
+message = "An Effect fails with a tagged error the caller can match with catchTag, such as `new UserNotFound({ id })` from Schema.TaggedError or Data.TaggedError: not a string, and not the UnknownError of `Effect.try(() => …)`; pass `{ try, catch }` to name the failure."
+# A bare Error in the failure channel is checked with types by the Effect language service (globalErrorInEffectFailure), set up by ts/tsconfig.effect.json.
+include = ["**/*.{ts,tsx,mts,cts}"]
+
+[pattern]
+regex = '''\bEffect\.fail\(\s*["'`]|\bEffect\.(try|tryPromise)\(\s*(async\b|function\b|\(|\w+\s*=>)'''
+
+[[example]]
+lang = "ts"
+bad = [
+  "const load = Effect.fail('not found');",
+  "const load = Effect.fail(`no user ${id}`);",
+  "const body = Effect.tryPromise(() => response.json());",
+  "const body = Effect.tryPromise(async () => await read(file));",
+  "const parsed = Effect.try(() => JSON.parse(text));",
+]
+good = [
+  "const load = Effect.fail(new UserNotFound({ id }));",
+  "const body = Effect.tryPromise({ try: () => response.json(), catch: (cause) => new BodyUnreadable({ cause }) });",
+  "const parsed = Effect.try({ try: () => JSON.parse(text), catch: () => new ConfigInvalid({ text }) });",
+  "const crash = Effect.die(new Error('unreachable'));",
+]

@@ -1,0 +1,17 @@
+message = "A type named like its module shadows the module, so `Module.Name` stops resolving: name the module for the family it owns (Hashtags owns Hashtag) or for its mechanism (Storage)."
+include = ["**/*.swift"]
+
+[names]
+module_name = "forbidden"
+roles = ["type"]
+
+[[example]]
+lang = "swift"
+path = "Sources/Hashtag/Hashtag.swift"
+bad = ["struct Hashtag {}", "protocol Hashtag {}", "enum Hashtag {}"]
+good = ["struct HashtagParser {}", "extension Hashtag {}", "func hashtag() {}"]
+
+[[example]]
+lang = "swift"
+path = "Sources/Hashtags/Hashtag.swift"
+good = ["struct Hashtag {}"]

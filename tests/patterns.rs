@@ -1,0 +1,309 @@
+mod fixture;
+
+use fixture::*;
+
+#[test]
+fn a_syntax_pattern_has_one_owner_file() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "clock",
+            "message = \"Time comes from SystemClock.\"\nexclude = [\"**/SystemClock.swift\"]\n[pattern]\nsyntax = \"Date.now\"\nlang = \"swift\"\n[[example]]\nlang = \"swift\"\nbad = \"let t = Date.now\"\ngood = \"let t = clock.now\"\n",
+        )
+        .write("Sources/Core/SystemClock.swift", "struct SystemClock { var now: Date { Date.now } }\n")
+        .write("Sources/Core/Feed.swift", "func stamp() -> Date {\n    return Date.now\n}\n// Date.now in a comment is fine\n");
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1);
+    assert!(
+        outcome.stdout.contains("Sources/Core/Feed.swift:2: [clock]"),
+        "{}",
+        outcome.stdout
+    );
+    assert_eq!(outcome.stdout.matches("[clock]").count(), 1, "{}", outcome.stdout);
+}
+
+#[test]
+fn a_regex_pattern_skips_comments_unless_asked() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "skip",
+            // kotana-allow: no-skipped-tests fixture text for the skip rule itself
+            "message = \"Never skip a test.\"\n[pattern]\nregex = '\\bit\\.skip\\b'\n[[example]]\nlang = \"ts\"\nbad = \"it.skip('x', () => {});\"\n",
+        )
+        // kotana-allow: no-skipped-tests fixture text for the skip rule itself
+        .write("a.test.ts", "// it.skip is banned\nit.skip('loads', () => {});\n");
+    let outcome = fixture.kotana(&["check"]);
+    assert!(
+        outcome.stdout.contains("a.test.ts:2:") && !outcome.stdout.contains("a.test.ts:1:"),
+        "{}",
+        outcome.stdout
+    );
+}
+
+#[test]
+fn a_required_pattern_flags_files_that_lack_it() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "mac-files-use-appkit",
+            r#"
+message = "Platform-neutral Swift belongs in Shared/."
+include = ["AppMac/**/*.swift"]
+[required]
+syntax = "import AppKit"
+lang = "swift"
+[[example]]
+lang = "swift"
+bad = "import Foundation\nstruct FeedModel {}"
+good = "import AppKit\nfinal class FeedView: NSView {}"
+"#,
+        )
+        .write(
+            "AppMac/FeedView.swift",
+            "import AppKit\nfinal class FeedView: NSView {}\n",
+        )
+        .write(
+            "AppMac/Feed/FeedModel.swift",
+            "import Foundation\n// import AppKit\nstruct FeedModel {}\n",
+        );
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1, "{}", outcome.stderr);
+    assert!(
+        outcome.stdout.contains(
+            "AppMac/Feed/FeedModel.swift: [mac-files-use-appkit] nothing here matches `import AppKit`. Platform-neutral Swift belongs in Shared/."
+        ),
+        "{}",
+        outcome.stdout
+    );
+    assert_eq!(outcome.stdout.lines().count(), 1, "{}", outcome.stdout);
+}
+
+#[test]
+fn a_required_pattern_can_apply_to_each_item() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "rust-tests-assert",
+            r##"
+message = "A test must assert."
+[required]
+within = "function_item"
+marker = '#\[test\]'
+regex = '\bassert(_eq|_ne)?!'
+lang = "rust"
+[[example]]
+lang = "rust"
+bad = "#[test]\nfn t() { let x = 1; }"
+good = ["#[test]\nfn t() -> Result<(), ()> { assert_eq!(1, 1); Ok(()) }", "fn helper() {}"]
+"##,
+        )
+        .rule(
+            "ts-tests-expect",
+            r#"
+message = "A test must expect something."
+[required]
+within = "it($$$)"
+syntax = "expect($$$)"
+lang = "ts"
+[[example]]
+lang = "ts"
+bad = "it('loads', () => { load(); });"
+good = "it('loads', () => { expect(load()).toBe(1); });"
+"#,
+        )
+        .write(
+            "src/lib.rs",
+            "fn parse() -> u8 { 1 }\n\n#[test]\nfn parses_without_asserting() {\n    let _ = parse();\n}\n\n#[test]\nfn parses_one() {\n    assert_eq!(parse(), 1);\n}\n",
+        )
+        .write(
+            "web/load.test.ts",
+            "it('loads', () => {\n  load();\n});\nit('counts', () => {\n  expect(count()).toBe(2);\n});\n",
+        );
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1, "{}", outcome.stderr);
+    assert!(
+        outcome.stdout.contains(
+            "src/lib.rs:4: [rust-tests-assert] nothing in this `function_item` matches `\\bassert(_eq|_ne)?!`. A test must assert."
+        ),
+        "{}",
+        outcome.stdout
+    );
+    assert!(
+        outcome
+            .stdout
+            .contains("web/load.test.ts:1: [ts-tests-expect] nothing in this `it($$$)` matches `expect($$$)`."),
+        "{}",
+        outcome.stdout
+    );
+    assert_eq!(
+        outcome.stdout.matches("nothing in this").count(),
+        2,
+        "{}",
+        outcome.stdout
+    );
+}
+
+#[test]
+fn rust_syntax_patterns_bind_inside_macro_arguments() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "no-self-comparison",
+            r#"
+message = "Compare against an expected value, not the same expression."
+[pattern]
+syntax = "assert_eq!($A, $A)"
+lang = "rust"
+[[example]]
+lang = "rust"
+bad = "fn t() { assert_eq!(f(1), f(1)); }"
+good = "fn t() { assert_eq!(f(1), 2); }"
+"#,
+        )
+        .write(
+            "src/lib.rs",
+            "#[test]\nfn compares() {\n    assert_eq!(parse(1), parse(1));\n    assert_eq!(parse(1), 2);\n    let items = vec![parse(1)];\n}\n",
+        );
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1, "{}", outcome.stderr);
+    assert!(
+        outcome.stdout.contains("src/lib.rs:3: [no-self-comparison]"),
+        "{}",
+        outcome.stdout
+    );
+    assert_eq!(
+        outcome.stdout.matches("[no-self-comparison]").count(),
+        1,
+        "{}",
+        outcome.stdout
+    );
+}
+
+#[test]
+fn a_selector_matches_a_node_that_only_parses_in_context() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "no-empty-error-arm",
+            r#"
+message = "Handle the error."
+[pattern]
+syntax = "match $X { Err(_) => {} }"
+selector = "match_arm"
+lang = "rust"
+[[example]]
+lang = "rust"
+bad = "fn f(r: Result<u8, ()>) { match r { Ok(v) => drop(v), Err(_) => {} } }"
+good = "fn f(r: Result<u8, ()>) { match r { Ok(v) => drop(v), Err(e) => panic!(\"{e:?}\") } }"
+"#,
+        )
+        .write(
+            "src/lib.rs",
+            "fn f(r: Result<u8, ()>) {\n    match r {\n        Ok(v) => drop(v),\n        Err(_) => {}\n    }\n    match r {\n        Ok(v) => drop(v),\n        Err(e) => drop(e),\n    }\n}\n",
+        );
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1, "{}{}", outcome.stdout, outcome.stderr);
+    assert!(
+        outcome.stdout.contains("src/lib.rs:4: [no-empty-error-arm]"),
+        "{}",
+        outcome.stdout
+    );
+    assert_eq!(
+        outcome.stdout.matches("[no-empty-error-arm]").count(),
+        1,
+        "{}",
+        outcome.stdout
+    );
+}
+
+#[test]
+fn a_required_marker_reads_only_the_item_head() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "tests-assert",
+            r##"
+message = "A test must assert."
+[required]
+within = "function_item"
+marker = '#\[test\]'
+regex = '\bassert(_eq|_ne)?!'
+lang = "rust"
+[[example]]
+lang = "rust"
+bad = "#[test]\nfn t() { let x = 1; }"
+good = "fn is_test(line: &str) -> bool { line.trim() == \"#[test]\" }"
+"##,
+        )
+        .rule(
+            "swift-tests-expect",
+            r##"
+message = "A test must expect something."
+[required]
+within = "function_declaration"
+marker = '@Test'
+regex = '#expect'
+lang = "swift"
+[[example]]
+lang = "swift"
+bad = "@Test func loads() { load() }"
+good = "func names() -> [String] { [\"@Test\"] }"
+"##,
+        )
+        .write(
+            "src/lib.rs",
+            "pub fn is_test_attribute(line: &str) -> bool {\n    line.trim() == \"#[test]\"\n}\n\n#[test]\nfn silent() {\n    let _ = 1;\n}\n",
+        )
+        .write(
+            "Tests/LoadTests.swift",
+            "func attributeNames() -> [String] { [\"@Test\"] }\n\n@Test func loads() {\n  load()\n}\n",
+        );
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1, "{}{}", outcome.stdout, outcome.stderr);
+    assert!(
+        outcome.stdout.contains("src/lib.rs:6: [tests-assert]"),
+        "{}",
+        outcome.stdout
+    );
+    assert!(
+        outcome.stdout.contains("Tests/LoadTests.swift:3: [swift-tests-expect]"),
+        "{}",
+        outcome.stdout
+    );
+    assert_eq!(
+        outcome.stdout.matches("nothing in this").count(),
+        2,
+        "{}",
+        outcome.stdout
+    );
+}
+
+#[test]
+fn the_skipped_tests_preset_passes_the_swiftui_disabled_modifier() {
+    let fixture = Fixture::new();
+    fixture
+        .rule("no-skipped-tests", include_str!("../presets/rules/no-skipped-tests.toml"))
+        .write(
+            "App/SaveButton.swift",
+            "import SwiftUI\n\nstruct SaveButton: View {\n  let isSaving: Bool\n\n  var body: some View {\n    Button(\"Save\") {}\n      .disabled(isSaving)\n  }\n}\n",
+        )
+        .write(
+            "Tests/LoadTests.swift",
+            // kotana-allow: no-skipped-tests this fixture is the disabled test the preset must catch
+            "@Test(\"loads\", .tags(.slow),\n      .disabled(\"flaky\"))\nfunc loads() {}\n",
+        );
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1, "{}{}", outcome.stdout, outcome.stderr);
+    assert!(
+        outcome.stdout.contains("Tests/LoadTests.swift:1: [no-skipped-tests]"),
+        "{}",
+        outcome.stdout
+    );
+    assert_eq!(
+        outcome.stdout.matches("[no-skipped-tests]").count(),
+        1,
+        "{}",
+        outcome.stdout
+    );
+}

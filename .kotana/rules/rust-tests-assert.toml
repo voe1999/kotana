@@ -1,0 +1,19 @@
+message = "A test asserts what it expects; a test that only runs code passes whatever the code returns."
+include = ["**/*.rs"]
+
+[required]
+within = "function_item"
+marker = '#\[(\w+::)?test(\(.*\))?\]\s*(pub\s+)?(async\s+)?fn\b'
+regex = '\w*assert\w*!?\s*(::<[^()\n]*>)?\('
+lang = "rust"
+
+[[example]]
+lang = "rust"
+bad = ["#[test]\nfn parses() { parse(\"a = 1\").unwrap(); }", "#[tokio::test]\nasync fn loads() { load().await; }"]
+good = [
+  "#[test]\nfn parses() { assert_eq!(parse(\"a = 1\").unwrap().len(), 1); }",
+  "#[test]\n#[should_panic(expected = \"empty\")]\nfn rejects() { parse(\"\"); }",
+  "#[test]\nfn values_are_send_and_sync() { assert_send_sync::<String>(); }",
+  "#[test]\nfn maps_match() { assert_type_eq::<HashMap<u8, Vec<u8>>, Map>(); }",
+  "fn helper() { setup(); }",
+]

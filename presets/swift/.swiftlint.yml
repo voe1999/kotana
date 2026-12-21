@@ -1,0 +1,38 @@
+# Comments, vague names, skipped tests and layers are checked by kotana (.kotana/rules).
+# SwiftLint keeps size limits and the project's own single-owner bans.
+
+excluded:
+  - .build
+  - DerivedData
+
+file_length:
+  warning: 500
+  error: 800
+type_body_length:
+  warning: 300
+  error: 500
+function_body_length:
+  warning: 60
+  error: 100
+
+opt_in_rules:
+  - discouraged_optional_boolean
+  - fatal_error_message
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - weak_delegate
+  - unowned_variable_capture
+  - unhandled_throwing_task
+  - discarded_notification_center_observer
+  - overridden_super_call
+  - prohibited_super_call
+  - empty_xctest_method
+
+# Project bans: one owner per API, with the owner named in the message.
+# custom_rules:
+#   time_from_clock:
+#     regex: '\bDate\.now\b|\bTask\.sleep\b'
+#     match_kinds: [identifier]
+#     excluded: '.*/SystemClock\.swift'
+#     message: "Time comes from the injected Clock; take it as a parameter."
+#     severity: error

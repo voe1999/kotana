@@ -1,0 +1,30 @@
+# Copy into the workspace root Cargo.toml; every crate then sets `[lints] workspace = true`.
+# Run clippy with `-- -D warnings` so warnings block.
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+# Smallest visibility that works: a `pub` item nothing outside the crate can reach becomes `pub(crate)`.
+# In shared test helpers (tests/support/mod.rs) this can surface dead_code in test binaries that use only some helpers.
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+mem_forget = "deny"
+allow_attributes_without_reason = "deny"
+fn_params_excessive_bools = "warn"
+struct_excessive_bools = "warn"
+# A failure is handled or returned; tests may unwrap (clippy.toml allows it there).
+unwrap_used = "warn"
+unused_result_ok = "warn"
+# A new variant is a decision at every match, not a silent `_` arm.
+match_wildcard_for_single_variants = "warn"
+# A test of a panic names the panic it expects.
+should_panic_without_expect = "warn"
+# Long functions split into named steps; the limit is `too-many-lines-threshold` in clippy.toml.
+too_many_lines = "warn"
+# Where a crate allows unsafe, each block says why it is sound.
+undocumented_unsafe_blocks = "warn"

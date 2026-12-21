@@ -1,0 +1,18 @@
+message = "A test asserts what it expects; a test that only runs code passes whatever the code returns."
+include = ["**/*.swift"]
+
+[required]
+within = "function_declaration"
+marker = '@Test\b|func\s+test\w*\s*\(\s*\)'
+regex = '#expect\b|#require\b|\bexpect\w*\(|\bconfirmation\(|\bXCT(Assert\w*|Fail|Unwrap)\b|\bassert\w*\(|\bmeasure\b'
+lang = "swift"
+
+[[example]]
+lang = "swift"
+bad = ["@Test func parses() { _ = try? parse(\"a = 1\") }", "final class ParserTests: XCTestCase { func testParses() { _ = parse(\"a = 1\") } }"]
+good = [
+  "@Test func parses() throws { #expect(try parse(\"a = 1\").count == 1) }",
+  "final class ParserTests: XCTestCase { func testParses() { XCTAssertEqual(parse(\"a = 1\").count, 1) } }",
+  "@Test func parsesOneLine() { expectCount(\"a = 1\", 1) }",
+  "func makeParser() -> Parser { Parser() }",
+]

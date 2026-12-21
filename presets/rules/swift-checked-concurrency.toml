@@ -1,0 +1,19 @@
+message = "Stay inside Swift's checked concurrency: Sendable by construction, withCheckedContinuation, structured tasks. An exception gets a kotana-allow saying why it is safe."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '@unchecked\s+Sendable\b|\bnonisolated\(unsafe\)|\bwithUnsafe(Throwing)?Continuation\b|\bTask\.detached\b'
+
+[[example]]
+lang = "swift"
+bad = [
+  "final class Cache: @unchecked Sendable { var items: [String] = [] }",
+  "nonisolated(unsafe) var shared = 0",
+  "let value = await withUnsafeContinuation { continuation in start(continuation) }",
+  "Task.detached { await work() }",
+]
+good = [
+  "final class Cache: Sendable { let items: Mutex<[String]> }",
+  "let value = await withCheckedContinuation { continuation in start(continuation) }",
+  "Task { await work() }",
+]

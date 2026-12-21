@@ -1,0 +1,15 @@
+message = "Dependencies flow downward only: a unit may use the units listed before it."
+
+[layers]
+order = [
+  "base-unit",
+  ["middle-unit-a", "middle-unit-b"],
+  "top-unit",
+]
+siblings = "forbidden"
+unlisted = "error"
+dev_dependencies = "ignore"
+# Units by path, such as app targets or the layer directories of one target:
+# units = { top-unit = "App/**" }
+# Swift directories in one target never import each other; link them by the types they use:
+# type_references = "include"

@@ -1,0 +1,23 @@
+message = "Modules depend downward only: a module may use the modules in the layers before its own."
+
+[layers]
+order = [
+  "source",
+  ["readers", "findings"],
+  ["rules", "outline"],
+  "checks",
+  "run",
+  "cli",
+]
+siblings = "forbidden"
+unlisted = "error"
+
+[layers.units]
+source = "src/source.rs"
+readers = "src/{comments,declared_names,imports,function_shapes,rust_modules,script_aliases,string_literals}.rs"
+findings = "src/finding.rs"
+rules = "src/{rule,rule_file,native_rules,presets}.rs"
+outline = "src/{outline,signals}.rs"
+checks = "src/{file_checks,layers,dependency_graph,signal_checks}.rs"
+run = "src/check.rs"
+cli = "src/{main,map}.rs"

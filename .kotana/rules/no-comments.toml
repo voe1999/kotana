@@ -1,0 +1,34 @@
+message = "No comments: let names and types say it. A needed exception starts with SAFETY:, INVARIANT: or WORKAROUND: and says why."
+exclude = ["**/*.d.ts"]
+
+[comments]
+allow = [
+  '^//\s*swift-tools-version:',
+  '^//\s*(SAFETY|INVARIANT|WORKAROUND):',
+  '^/\*\s*(SAFETY|INVARIANT|WORKAROUND):',
+  '^//\s*swiftlint:',
+  '^//\s*(eslint-|@ts-|biome-ignore|prettier-ignore)',
+  '^/\*\s*(eslint-|@ts-|biome-ignore|prettier-ignore)',
+  '^///\s*<reference ',
+  '^(//|/\*\*?)\s*@(effect-|vitest-environment|jsx|vite-ignore|deprecated\b)',
+  '^/\*\s*[#@]__(PURE|NO_SIDE_EFFECTS)__\s*\*/',
+]
+
+[[example]]
+lang = "rust"
+bad = ["/// Opens a stream.\nfn open() {}", "fn f() {\n    // increment the counter\n    x += 1;\n}"]
+good = ["fn open_stream() {}", "// SAFETY: the pointer outlives the call.\nfn f() {}"]
+
+[[example]]
+lang = "swift"
+bad = ["// MARK: - Helpers\nfunc f() {}", "/// Loads the list.\nfunc load() {}"]
+good = ["// swiftlint:disable:next force_cast\nlet x = y as! Z"]
+
+[[example]]
+lang = "ts"
+bad = ["/** The user id. */\nconst id = 1;"]
+good = [
+  "// @ts-expect-error the fixture is partial\nconst id = 1;",
+  "// @effect-diagnostics-next-line floatingEffect:off\nEffect.log('started');",
+  "const layer = /*#__PURE__*/ Layer.succeed(Clock, clock);",
+]

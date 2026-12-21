@@ -1,0 +1,43 @@
+message = "Time, randomness, files, the network and the environment come in as parameters: the caller reads them and passes them in, so this code behaves the same in a test."
+# The modules that judge code; reading files, git and the environment stays in source, finding, rule, native_rules, layers and main.
+include = ["src/{check,comments,declared_names,file_checks,function_shapes,imports,outline,rust_modules,script_aliases,signal_checks,signals,string_literals}.rs"]
+
+[pattern]
+regex = '''\b(SystemTime|Instant|Utc|Local)::now\b|\bstd::(fs|net|env)\b|\bthread_rng\b|\brand::random\b|\bDate\(\)|\bDate\.now\b|\bFileManager\b|\bURLSession\b|\bProcessInfo\b|\.random\(\s*\)|\.random\(in:[^,()\n]*\)|\.randomElement\(\s*\)|\.shuffled\(\s*\)|\bnew Date\(\)|\bMath\.random\(|\bfetch\(|['"]node:(fs|net|http|https|child_process)['"]|\bprocess\.env\b|\bcrypto\.(randomUUID|getRandomValues)\(|\bperformance\.now\(|\bDateTime\.(unsafeNow|nowUnsafe)\b|\bUuid::(new_v4|now_v7)\(|\bUUID\(\)'''
+
+[[example]]
+lang = "rust"
+bad = ["fn expired(token: &Token) -> bool { token.expiry < SystemTime::now() }", "use std::fs;", "let id = Uuid::new_v4();"]
+good = ["fn expired(token: &Token, now: SystemTime) -> bool { token.expiry < now }"]
+
+[[example]]
+lang = "swift"
+bad = [
+  "func expired(_ token: Token) -> Bool { token.expiry < Date() }",
+  "let id = Int.random(in: 0..<10)",
+  "let pick = names.randomElement()",
+  "let order = names.shuffled()",
+  "let id = UUID()",
+]
+good = [
+  "func expired(_ token: Token, now: Date) -> Bool { token.expiry < now }",
+  "let id = Int.random(in: 0..<10, using: &generator)",
+  "func count(_ mode: SeedMode) -> Int { if case .random(let count) = mode { return count }; return 1 }",
+  "let mode = SeedMode.random(count: 3)",
+  "let id = UUID(uuidString: text)",
+]
+
+[[example]]
+lang = "ts"
+bad = [
+  "const expired = (token: Token) => token.expiry < Date.now();",
+  "import { readFile } from 'node:fs';",
+  "const id = crypto.randomUUID();",
+  "const started = performance.now();",
+  "const now = DateTime.unsafeNow();",
+]
+good = [
+  "const expired = (token: Token, now: number) => token.expiry < now;",
+  "const now = yield* DateTime.now;",
+  "const id = yield* ids.next;",
+]

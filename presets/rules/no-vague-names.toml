@@ -1,0 +1,21 @@
+message = "Name the mechanism or the role, not a vague bucket: ReconnectScheduler, not ReconnectManager."
+exclude = ["**/*.d.ts"]
+
+[names]
+deny = ["utils", "util", "utilities", "helper", "helpers", "misc", "manager", "handler", "processor"]
+roles = ["type", "function", "module", "file"]
+
+[[example]]
+lang = "rust"
+bad = ["struct ReconnectManager;", "mod utils {}", "trait EventHandler {}", "fn process_with_helper() {}"]
+good = ["struct ReconnectScheduler;", "fn handle_tap() {}"]
+
+[[example]]
+lang = "swift"
+bad = ["final class SessionManager {}"]
+good = ["final class SessionStore {}"]
+
+[[example]]
+lang = "ts"
+bad = ["export class RequestHandler {}", "export function formatHelper() {}"]
+good = ["export class RequestRouter {}"]

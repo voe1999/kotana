@@ -1,0 +1,21 @@
+message = "Name what the code is about, not a bucket for leftovers: Formatting, not Common."
+exclude = ["**/*.d.ts"]
+
+[names]
+deny = ["common"]
+roles = ["type", "module", "file"]
+
+[[example]]
+lang = "rust"
+bad = ["mod common {}", "struct CommonOptions;"]
+good = ["mod formatting {}", "fn infer_source_from_common_hosts() {}"]
+
+[[example]]
+lang = "swift"
+bad = ["struct CommonOptions {}"]
+good = ["func infersSourceFromCommonMediaHosts() {}"]
+
+[[example]]
+lang = "ts"
+bad = ["interface CommonOptions {}"]
+good = ["function fromCommonHosts() {}"]

@@ -1,0 +1,25 @@
+message = "A test asserts what it expects; a test that only runs code passes whatever the code returns."
+
+[required]
+within = "call_expression"
+marker = '^(it|test)(\.(only|concurrent|sequential|fails|effect|scoped|live|scopedLive)|\.(each|for|skipIf|runIf)\([^)]*\))*\s*\('
+regex = '\bexpect\w*\(|\bassert\w*(\.\w+)*\(|\b(deepStrictEqual|notDeepStrictEqual|strictEqual|notStrictEqual|throws|throwsAsync|doesNotThrow)\('
+lang = "ts"
+
+[[example]]
+lang = "ts"
+bad = [
+  "it('parses', () => { parse('a = 1'); });",
+  "test('loads', async () => { await load(); });",
+  "it.effect('loads', () => Effect.gen(function* () { yield* load; }));",
+  "it.concurrent.each([1, 2])('parses %i', (n) => { parse(n); });",
+  "it.effect.each([{ input: ' Ada ' }])('trims %#', ({ input }) => Effect.gen(function* () { yield* save(input); }));",
+]
+good = [
+  "it('parses', () => { expect(parse('a = 1')).toHaveLength(1); });",
+  "describe('parser', () => { it('parses', () => { assert.equal(parse('a').length, 1); }); });",
+  "it.effect('loads', () => Effect.gen(function* () { strictEqual(yield* load, 1); }));",
+  "test.setTimeout(60_000);",
+  "it.effect.prop('reverses twice', [Schema.String], ([value]) => value.split('').reverse().reverse().join('') === value);",
+  "it.todo('handles retries');",
+]

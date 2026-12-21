@@ -1,0 +1,13 @@
+# A crate's own clippy.toml replaces this one; copy these keys into it too.
+
+# A choice gets an enum, not a Bool.
+max-fn-params-bools = 0
+max-struct-bools = 1
+
+allow-unwrap-in-tests = true
+too-many-lines-threshold = 100
+
+# Project bans go here, each with the fix in `reason`:
+# disallowed-methods = [
+#   { path = "std::time::Instant::now", reason = "Time is an input: take `now` as a parameter." },
+# ]

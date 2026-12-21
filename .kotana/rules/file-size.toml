@@ -1,0 +1,10 @@
+message = "Split the file by concern, so its outline says where things are and a reader finds a helper instead of writing it again."
+
+[signals]
+file_lines = 500
+type_members = 40
+
+[[example]]
+lang = "rust"
+bad = ["struct Report;\nimpl Report {\n    fn step_0() {}\n    fn step_1() {}\n    fn step_2() {}\n    fn step_3() {}\n    fn step_4() {}\n    fn step_5() {}\n    fn step_6() {}\n    fn step_7() {}\n    fn step_8() {}\n    fn step_9() {}\n    fn step_10() {}\n    fn step_11() {}\n    fn step_12() {}\n    fn step_13() {}\n    fn step_14() {}\n    fn step_15() {}\n    fn step_16() {}\n    fn step_17() {}\n    fn step_18() {}\n    fn step_19() {}\n    fn step_20() {}\n    fn step_21() {}\n    fn step_22() {}\n    fn step_23() {}\n    fn step_24() {}\n    fn step_25() {}\n    fn step_26() {}\n    fn step_27() {}\n    fn step_28() {}\n    fn step_29() {}\n    fn step_30() {}\n    fn step_31() {}\n    fn step_32() {}\n    fn step_33() {}\n    fn step_34() {}\n    fn step_35() {}\n    fn step_36() {}\n    fn step_37() {}\n    fn step_38() {}\n    fn step_39() {}\n    fn step_40() {}\n}"]
+good = ["struct Report;\nimpl Report {\n    fn render() {}\n}"]
