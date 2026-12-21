@@ -426,10 +426,12 @@ Set one or both. Record the files and types already over the limit with `--write
 
 ## Allowing a line
 
-Put a comment on the line or the line above:
+Put a comment on the line or the line above. Above an item, it may also sit on top of the item's attributes, decorators and doc comments, as long as no blank line or other code comes between:
 
 ```rust
 // kotana-allow: no-vague-names the generated bindings require this name
+#[derive(Clone)]
+/// Called back by the platform.
 pub struct CallbackHandler;
 ```
 

@@ -11,7 +11,7 @@ This repository's conventions are checks. `.kotana/rules/` holds one rule per co
 
 - Run `kotana check`. Exit 0 is clean, 1 means findings, 2 means a broken rule.
 - Each finding names its rule and the fix. Change the code to follow the message.
-- If the rule is wrong for one line, put `kotana-allow: <rule-id> <reason>` in a comment on that line or the line above, with a reason a reviewer would accept. If the rule is wrong in general, tell the person; do not change it to make the check pass.
+- If the rule is wrong for one line, put `kotana-allow: <rule-id> <reason>` in a comment on that line or above it (above its attributes and doc comment is fine), with a reason a reviewer would accept. If the rule is wrong in general, tell the person; do not change it to make the check pass.
 - Never write to `.kotana/baseline.json` to get past findings, and never narrow a rule's `include`, widen its `exclude` or loosen its pattern to silence it. The baseline is for findings that existed before a rule did.
 - Run the native linters too; `kotana rules` lists what they and kotana enforce.
 - To review a branch, run `kotana map --since main`: it lists only the declarations added and removed.

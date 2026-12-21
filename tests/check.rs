@@ -359,3 +359,59 @@ good = ["type OrderLine = {};", "function cacheCustomer() {}"]
         broken.stderr
     );
 }
+
+#[test]
+fn an_allow_above_an_items_attributes_and_comments_applies_to_it() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "size-limits",
+            "message = \"Split the type.\"\ninclude = [\"src/**\"]\n[signals]\ntype_members = 1\n[[example]]\nlang = \"rust\"\nbad = \"pub struct W;\\nimpl W { pub fn a(&self) {} pub fn b(&self) {} }\"\n",
+        )
+        .rule(
+            "big",
+            "message = \"No Big classes.\"\ninclude = [\"web/**\"]\n[pattern]\nregex = '\\bclass Big'\n[[example]]\nlang = \"ts\"\nbad = \"class Big {}\"\n",
+        )
+        .write(
+            "src/lib.rs",
+            "// kotana-allow: size-limits mirrors an upstream class\n#[derive(Clone)]\n#[cfg_attr(\n    test,\n    derive(Debug)\n)]\n/// A wide type.\npub struct Wide;\nimpl Wide {\n    pub fn a(&self) {}\n    pub fn b(&self) {}\n}\n",
+        )
+        .write(
+            "web/allowed.ts",
+            "// kotana-allow: big mirrors the schema\n@Component({\n  selector: 'big',\n})\n/** The big one. */\nexport class BigOne {}\n",
+        )
+        .write(
+            "web/blank.ts",
+            "// kotana-allow: big mirrors the schema\n\nexport class BigTwo {}\n",
+        )
+        .write(
+            "web/code.ts",
+            "// kotana-allow: big mirrors the schema\nregister(\n  'big',\n);\nexport class BigThree {}\n",
+        )
+        .write(
+            "web/block.ts",
+            "// kotana-allow: big mirrors the schema\nfunction setup() {\n}\nexport class BigFour {}\n",
+        )
+        .write(
+            "web/smiley.ts",
+            "// kotana-allow: big mirrors the schema\nconst size = 1;\n// the old name stays :)\nexport class BigFive {}\n",
+        );
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1, "{}", outcome.stderr);
+    assert_eq!(
+        outcome
+            .stdout
+            .lines()
+            .filter(|line| line.contains(": ["))
+            .collect::<Vec<_>>(),
+        [
+            "web/blank.ts:3: [big] No Big classes.",
+            "web/block.ts:4: [big] No Big classes.",
+            "web/code.ts:5: [big] No Big classes.",
+            "web/smiley.ts:4: [big] No Big classes.",
+        ],
+        "{}",
+        outcome.stdout
+    );
+    assert!(outcome.stderr.contains("2 allowed inline"), "{}", outcome.stderr);
+}

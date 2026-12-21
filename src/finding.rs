@@ -67,12 +67,29 @@ impl AllowDirectives {
     }
 
     pub(crate) fn reason(&self, rule: &str, file: &SourceFile, line: usize) -> Option<String> {
-        let candidates = [line, line.saturating_sub(1)];
-        for candidate in candidates.into_iter().filter(|number| *number > 0) {
-            for capture in self.directive.captures_iter(file.line(candidate)) {
-                if &capture[1] == rule {
-                    return Some(capture[2].trim().trim_end_matches("*/").trim().to_string());
-                }
+        let reason_in = |text: &str| {
+            self.directive
+                .captures_iter(text)
+                .find(|capture| &capture[1] == rule)
+                .map(|capture| capture[2].trim().trim_end_matches("*/").trim().to_string())
+        };
+        if line == 0 {
+            return None;
+        }
+        if let Some(reason) = reason_in(file.line(line)) {
+            return Some(reason);
+        }
+        let mut unclosed: isize = 0;
+        for candidate in (1..line).rev() {
+            let text = file.line(candidate);
+            if let Some(reason) = reason_in(text) {
+                return Some(reason);
+            }
+            if !is_comment(text) {
+                unclosed += bracket_balance(text);
+            }
+            if unclosed <= 0 && !is_item_head(text) {
+                return None;
             }
         }
         None
@@ -89,6 +106,26 @@ impl AllowDirectives {
     pub(crate) fn is_directive(&self, comment: &str) -> bool {
         self.directive.is_match(comment)
     }
+}
+
+fn is_comment(line: &str) -> bool {
+    let line = line.trim_start();
+    ["//", "/*", "*", "#"].iter().any(|prefix| line.starts_with(prefix)) && !line.starts_with("#[")
+}
+
+fn is_item_head(line: &str) -> bool {
+    let line = line.trim_start();
+    is_comment(line) || line.starts_with("#[") || line.starts_with('@')
+}
+
+fn bracket_balance(line: &str) -> isize {
+    line.chars()
+        .map(|character| match character {
+            ')' | ']' | '}' => 1,
+            '(' | '[' | '{' => -1,
+            _ => 0,
+        })
+        .sum()
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Clone)]
