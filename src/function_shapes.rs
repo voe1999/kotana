@@ -45,6 +45,9 @@ pub(crate) fn held_function<'tree>(value: &SyntaxNode<'tree>) -> Option<HeldFunc
         .dfs()
         .find(|node| SCRIPT_FUNCTION_KINDS.contains(&node.kind().as_ref()))?;
     let wrapped = value.kind() == "call_expression"
+        && value
+            .field("function")
+            .is_some_and(|callee| callee.kind() == "call_expression")
         && function
             .parent()
             .filter(|arguments| arguments.kind() == "arguments")

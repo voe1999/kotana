@@ -24,6 +24,22 @@ const CASES: &[(&str, usize)] = &[
         1,
     ),
     ("/** P. */\nexport const program = Effect.gen(function* () {});", 0),
+    (
+        "/** Ids. */\nexport const ids: readonly string[] = orders.map((o) => o.id);",
+        0,
+    ),
+    (
+        "/** Table. */\nexport const t = table('t', { id: text('id') }, (t) => [index('i').on(t.id)]);",
+        0,
+    ),
+    (
+        "/** Client. */\nexport const client = makeClient((input, init) => fetch(input, init));",
+        0,
+    ),
+    (
+        "/** Total. */\nexport const total = traced(\"total\")((order) => order.sum);",
+        1,
+    ),
     ("/** A. */\nexport const a = 1;", 0),
     ("export const a = 1;", 1),
     (
