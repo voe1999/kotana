@@ -29,7 +29,11 @@ fn a_vague_file_or_directory_name_is_reported_once_per_path() {
     let outcome = fixture.kotana(&["check"]);
     assert_eq!(outcome.code, 1);
     assert_eq!(
-        outcome.stdout.matches("path name `utils`").count(),
+        outcome
+            .findings_of("vague")
+            .iter()
+            .filter(|line| line.contains("path name `utils`"))
+            .count(),
         1,
         "{}",
         outcome.stdout
@@ -105,9 +109,10 @@ fn an_inline_allow_needs_a_reason() {
         .write("src/lib.rs", "// kotana-allow: vague the platform requires this name\npub struct PeerManager;\n// kotana-allow: vague\npub struct DriveManager;\n");
     let outcome = fixture.kotana(&["check"]);
     assert_eq!(outcome.code, 1);
-    assert!(!outcome.stdout.contains("PeerManager"), "{}", outcome.stdout);
+    let vague = outcome.findings_of("vague").join("\n");
+    assert!(!vague.contains("PeerManager"), "{}", outcome.stdout);
     assert!(
-        outcome.stdout.contains("`DriveManager`") && outcome.stdout.contains("needs a reason"),
+        vague.contains("`DriveManager`") && vague.contains("needs a reason"),
         "{}",
         outcome.stdout
     );
@@ -115,35 +120,18 @@ fn an_inline_allow_needs_a_reason() {
 }
 
 #[test]
-fn a_baseline_hides_existing_findings_but_not_new_ones() {
+fn there_is_no_baseline_to_hide_findings_in() {
     let fixture = Fixture::new();
     fixture
         .rule("vague", VAGUE_NAMES)
         .write("src/lib.rs", "pub struct PeerManager;\n");
-    assert_eq!(fixture.kotana(&["check", "--write-baseline"]).code, 0);
-    assert_eq!(fixture.kotana(&["check"]).code, 0);
-    fixture.write("src/lib.rs", "pub struct PeerManager;\npub struct LinkManager;\n");
+    let flag = fixture.kotana(&["check", "--write-baseline"]);
+    assert_eq!(flag.code, 2, "{}", flag.stderr);
+    fixture.write(".kotana/baseline.json", "[]\n");
     let outcome = fixture.kotana(&["check"]);
-    assert_eq!(outcome.code, 1);
+    assert_eq!(outcome.code, 2, "{}{}", outcome.stdout, outcome.stderr);
     assert!(
-        outcome.stdout.contains("LinkManager") && !outcome.stdout.contains("PeerManager"),
-        "{}",
-        outcome.stdout
-    );
-}
-
-#[test]
-fn a_fixed_baseline_entry_is_reported_so_it_cannot_return() {
-    let fixture = Fixture::new();
-    fixture
-        .rule("vague", VAGUE_NAMES)
-        .write("src/lib.rs", "pub struct PeerManager;\n");
-    fixture.kotana(&["check", "--write-baseline"]);
-    fixture.write("src/lib.rs", "pub struct PeerStore;\n");
-    let outcome = fixture.kotana(&["check"]);
-    assert_eq!(outcome.code, 0);
-    assert!(
-        outcome.stderr.contains("1 baseline entr(ies) are fixed"),
+        outcome.stderr.contains("kotana has no baseline: every finding fails"),
         "{}",
         outcome.stderr
     );
@@ -191,7 +179,7 @@ fn comments_are_banned_except_tagged_ones_in_every_language() {
     let fixture = Fixture::new();
     fixture
         .rule(
-            "no-comments",
+            "comments",
             "message = \"No comments.\"\n[comments]\nallow = ['^//\\s*SAFETY:']\n[[example]]\nlang = \"swift\"\nbad = \"// note\\nlet x = 1\"\ngood = \"// SAFETY: reason\\nlet x = 1\"\n",
         )
         .write("a.rs", "// SAFETY: checked above\nfn a() {}\n/// docs\nfn b() {}\n")
@@ -199,10 +187,11 @@ fn comments_are_banned_except_tagged_ones_in_every_language() {
         .write("c.ts", "const url = \"https://example.com\";\n");
     let outcome = fixture.kotana(&["check"]);
     assert_eq!(outcome.code, 1);
-    assert!(outcome.stdout.contains("a.rs:3:"), "{}", outcome.stdout);
-    assert!(outcome.stdout.contains("b.swift:1:"), "{}", outcome.stdout);
+    let found = outcome.findings_of("comments").join("\n");
+    assert!(found.contains("a.rs:3:"), "{}", outcome.stdout);
+    assert!(found.contains("b.swift:1:"), "{}", outcome.stdout);
     assert!(
-        !outcome.stdout.contains("a.rs:1:") && !outcome.stdout.contains("c.ts"),
+        !found.contains("a.rs:1:") && !found.contains("c.ts"),
         "{}",
         outcome.stdout
     );
@@ -230,7 +219,7 @@ fn a_run_of_line_comments_is_one_comment() {
     let fixture = Fixture::new();
     fixture
         .rule(
-            "no-comments",
+            "comments",
             r#"
 message = "No comments except SAFETY notes."
 [comments]
@@ -247,17 +236,12 @@ good = ["// SAFETY: note\n// that continues\nfn f() {}"]
         );
     let outcome = fixture.kotana(&["check"]);
     assert_eq!(outcome.code, 1, "{}", outcome.stderr);
-    let lines: Vec<&str> = outcome
-        .stdout
-        .lines()
-        .filter(|line| !line.starts_with("    |"))
-        .collect();
     assert_eq!(
-        lines,
+        outcome.findings_of("comments"),
         [
-            "src/lib.rs:6: [no-comments] No comments except SAFETY notes.",
-            "src/lib.rs:8: [no-comments] No comments except SAFETY notes.",
-            "src/lib.rs:9: [no-comments] No comments except SAFETY notes.",
+            "src/lib.rs:6: [comments] No comments except SAFETY notes.",
+            "src/lib.rs:8: [comments] No comments except SAFETY notes.",
+            "src/lib.rs:9: [comments] No comments except SAFETY notes.",
         ],
         "{}",
         outcome.stdout
@@ -399,11 +383,7 @@ fn an_allow_above_an_items_attributes_and_comments_applies_to_it() {
     let outcome = fixture.kotana(&["check"]);
     assert_eq!(outcome.code, 1, "{}", outcome.stderr);
     assert_eq!(
-        outcome
-            .stdout
-            .lines()
-            .filter(|line| line.contains(": ["))
-            .collect::<Vec<_>>(),
+        outcome.findings_of("big"),
         [
             "web/blank.ts:3: [big] No Big classes.",
             "web/block.ts:4: [big] No Big classes.",

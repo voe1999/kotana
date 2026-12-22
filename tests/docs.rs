@@ -79,7 +79,12 @@ fn each_case_reports_what_lacks_its_doc_comment() {
     let outcome = fixture.kotana(&["check"]);
     assert_eq!(outcome.code, 1, "{}{}", outcome.stdout, outcome.stderr);
     for (index, (code, expected)) in CASES.iter().enumerate() {
-        let found = outcome.stdout.matches(&format!("src/case{index}.ts:")).count();
+        let prefix = format!("src/case{index}.ts:");
+        let found = outcome
+            .findings_of("docs")
+            .iter()
+            .filter(|line| line.starts_with(&prefix))
+            .count();
         assert_eq!(found, *expected, "case {index}:\n{code}\n{}", outcome.stdout);
     }
 }

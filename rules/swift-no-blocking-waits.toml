@@ -1,0 +1,33 @@
+message = "Never block a thread to wait, and don't hand work to GCD's global queues: await instead. Swift concurrency runs on a small, fixed pool of threads, so a semaphore, group, condition, .sync call or sleep that blocks one can stall or deadlock it. Await an async function, use async let or a TaskGroup, Task.sleep(for:), an actor instead of a queue guarding state, @concurrent for work that must leave the caller's actor, and withCheckedContinuation to bridge a callback. An exception, such as a dedicated thread or a C callback that must return synchronously, gets a kotana-allow saying why."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '\bDispatchSemaphore\b|\bDispatchGroup\b|\bNSCondition(Lock)?\b|\.sync\s*(\{|\(\s*(execute|flags)\s*:)|\bDispatchQueue\.global\s*\(|\bThread\.sleep\b|\b(u|nano)sleep\s*\(|(^|[^.\w])sleep\(\s*[0-9][0-9_]*\s*\)'
+
+[[example]]
+lang = "swift"
+bad = [
+  "let done = DispatchSemaphore(value: 0)",
+  "let group = DispatchGroup()",
+  "let ready = NSCondition()",
+  "queue.sync { items.append(item) }",
+  "let count = queue.sync(execute: { items.count })",
+  "DispatchQueue.global(qos: .userInitiated).async { render() }",
+  "Thread.sleep(forTimeInterval: 0.5)",
+  "usleep(1000)",
+  "usleep(microsecondsBetweenChecks)",
+  "sleep(1)",
+]
+good = [
+  "let image = await render()",
+  "async let header = loadHeader()\nasync let body = loadBody()",
+  "try await withThrowingTaskGroup(of: Void.self) { group in group.addTask { try await upload() } }",
+  "try await Task.sleep(for: .milliseconds(500))",
+  "try await clock.sleep(for: .seconds(1))",
+  "DispatchQueue.main.async { self.layoutIfNeeded() }",
+  "let queue = DispatchQueue(label: \"capture\")",
+  "@concurrent func render() async -> Image { draw() }",
+  "func sleep(for duration: Duration) async throws {}",
+  "try await sleep(Self.coalesce)",
+  "try await pacer.sleep(2)",
+]

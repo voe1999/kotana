@@ -77,6 +77,7 @@ pub(crate) struct Rule {
     pub id: String,
     pub message: String,
     pub source_path: String,
+    pub built_in: bool,
     pub include: Option<GlobSet>,
     pub exclude: GlobSet,
     pub examples: Vec<Example>,

@@ -18,60 +18,63 @@ The archives are `kotana-<target>.tar.gz` with a `.sha256` next to each, for the
 cargo install --git https://github.com/voe1999/kotana --tag v0.3.2 --locked
 ```
 
-Releases follow semantic versioning, and each one's notes are on the GitHub release. Before 1.0, a change that can break an existing rule file, preset copy or command bumps the minor version; anything else bumps the patch. Presets are copies, so after upgrading, compare yours with `kotana preset <name>`.
+Releases follow semantic versioning, and each one's notes are on the GitHub release. Before 1.0, a change that can break an existing rule file or command, or a built-in rule that finds more, bumps the minor version; anything else bumps the patch.
 
 ## Adopt it in a repository
 
-1. Copy the shared rules. `kotana preset` lists everything; `kotana preset <name>` prints one file.
+1. Run `kotana check`. The built-in rules apply to every repository with nothing to copy, and cannot be turned off, edited or narrowed; `kotana rules` lists them and `kotana rules <id>` prints one. A rule file in `.kotana/rules/` with a built-in rule's name is an error. They cover:
+   - every language: vague names (`no-vague-names`, `no-bucket-names`), comments that narrate (`no-comments`; doc comments and `SAFETY:`, `INVARIANT:` and `WORKAROUND:` comments pass), skipped tests, swallowed errors, blanket lint suppressions, and test names that do not name the error (`tests-name-the-error`).
+   - Rust: tests that assert (`rust-tests-assert`) and typed errors (`rust-typed-errors`).
+   - Swift: tests that assert and do not sleep, types named like their module, and concurrency:
+     - `swift-6-language-mode` reads `project.pbxproj`, `.xcconfig`, `project.yml`, `Project.swift` and `Package.swift`, and fails any target below the Swift 6 language mode, where data races are compile errors, or with strict concurrency below complete. Xcode drops comments from `project.pbxproj`, so a target still migrating moves its `SWIFT_VERSION` into an `.xcconfig` and allows it there.
+     - `swift-checked-concurrency` bans the escape hatches from checking: `@unchecked Sendable`, `nonisolated(unsafe)`, unsafe continuations, `Task.detached`, and `@preconcurrency` imports and conformances.
+     - `swift-no-blocking-waits` bans what blocks a thread or hands work to GCD's global queues: semaphores, groups, conditions, `.sync`, `DispatchQueue.global()`, `Thread.sleep` and `usleep`.
+     - `swift-actors-not-locks` puts shared state in an actor instead of a lock, `swift-observable-not-observableobject` uses `@Observable` instead of `ObservableObject`, and `swift-task-sleep-for` sleeps for a `Duration`.
+   - TypeScript: tests that assert (`ts-tests-assert`), and with Effect, typed errors (`ts-effect-typed-errors`).
+
+   Every finding fails; there is no baseline to record existing ones in. Fix them, or, where the person who owns the code says a line is right, allow it (see "Allowing a line"). Vendored and generated code is not checked: mark its paths `linguist-vendored` or `linguist-generated` in the root `.gitattributes`, or keep a generated marker such as `@generated` or `Code generated` in a comment in the file's first five lines.
+
+2. Add the rules only this repository can state, from the templates `kotana preset` lists:
+   - `rules/layers.toml`: the real package order, so a lower layer cannot import a higher one.
+   - `rules/forbid.toml`: one rule per banned import or call.
+   - `rules/markdown-files.toml`: the Markdown files the repository keeps.
+   - `rules/no-hidden-inputs.toml`: keeps code from reading the clock, randomness, files, the network or the environment itself; set its `include` to the code that should take them as parameters, such as the domain.
+   - `rules/no-local-paths.toml`: bans home directories in the repository. List every contributor's user name in its regex.
 
    ```sh
    mkdir -p .kotana/rules
-   for rule in no-vague-names no-bucket-names no-comments no-skipped-tests no-swallowed-errors \
-       no-blanket-suppressions tests-name-the-error markdown-files; do
-     kotana preset rules/$rule.toml > .kotana/rules/$rule.toml
-   done
    kotana preset rules/no-local-paths.toml | sed "s/your-name/$USER/g" > .kotana/rules/no-local-paths.toml
    ```
 
-   `no-local-paths` bans the home directory of the user name in it; list every contributor's name in its regex.
-
-   Add the rules for each language the repository uses. A rule that matches no file is an error, so leave out the others.
-   - Rust: `rust-tests-assert`, `rust-typed-errors`
-   - Swift: `swift-tests-assert`, `swift-checked-concurrency`, `swift-type-shadows-module`
-   - TypeScript: `ts-tests-assert`; with Effect, also `ts-effect-typed-errors`
-
-2. Copy the native linter configs for the languages the repository uses:
+3. Copy the native linter configs for the languages the repository uses:
    - Rust: `rust/clippy.toml` and `rust/deny.toml` at the root. Merge `rust/Cargo-lints.toml` into the root `Cargo.toml`, and give every crate `[lints] workspace = true`.
    - Swift: `swift/.swiftlint.yml`.
    - TypeScript and JavaScript: `ts/eslint.config.js`. Its type-aware rules, such as `no-floating-promises`, need the `typescript-eslint` package and a `tsconfig.json`.
    - Effect: `ts/tsconfig.effect.json`, which turns on the `@effect/language-service` diagnostics for typed errors, `try`/`catch` and `Effect.run*` inside effects, and the clock, randomness, timers, `fetch`, `process.env` and `console` read inside effects. Install `@effect/language-service`, add `"./tsconfig.effect.json"` to the root `tsconfig.json`'s `extends` list, and run `effect-language-service diagnostics --project tsconfig.json` in CI, which exits 1 on errors. A tsconfig with its own `plugins` list replaces the inherited one; then copy the `diagnosticSeverity` table into its `@effect/language-service` entry.
 
-3. Fit the rules to the repository: set `include`, `exclude` and the Markdown allowlist, write a `layers.toml` from `kotana preset rules/layers.toml` with the real package order, and add one `[forbid]` rule per ban from `kotana preset rules/forbid.toml`. `no-hidden-inputs` keeps code from reading the clock, randomness, files, the network or the environment itself; set its `include` to the code that should take them as parameters, such as the domain.
-
-4. Run `kotana check`. Fix the findings, allow single lines with a reason, or record the rest with `kotana check --write-baseline` so only new findings fail.
-
-5. Tell the repository's agents how to work with it: append the agent guide to the instructions they read, and keep the taste file next to it.
+4. Tell the repository's agents how to work with it: append the agent guide to the instructions they read. It points them at the taste file and, for Swift, `swift/concurrency.md`: the judgment calls on isolation, actors, tasks and continuations that no rule can check.
 
    ```sh
    kotana preset agent-guide.md >> AGENTS.md
    ```
 
-   The guide tells an agent to read `kotana map` before writing code, to run `kotana check` before finishing, how to answer a finding without weakening the rule or the baseline, and how to turn a person's correction into a rule. Use `CLAUDE.md` instead of `AGENTS.md` for Claude Code, and add the edit hook below so findings reach the agent as it writes.
+   The guide tells an agent to read `kotana map` before writing code, to run `kotana check` before finishing, to fix every finding and allow a line only when the person says so, and to turn a person's correction into a rule. Use `CLAUDE.md` instead of `AGENTS.md` for Claude Code, and add the edit hook below so findings reach the agent as it writes.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `kotana check` | Runs `.kotana/rules/*.toml`. Exit 0: clean. Exit 1: findings. Exit 2: a broken rule. |
+| `kotana check` | Runs the built-in rules and `.kotana/rules/*.toml`. Exit 0: clean. Exit 1: findings. Exit 2: a broken rule. |
 | `kotana check <files>` | Reports only on these files, for edit hooks. |
-| `kotana check --write-baseline` | Records current findings in `.kotana/baseline.json`. |
-| `kotana rules` | Lists kotana's rules and the rules in `Cargo.toml` lints, `clippy.toml`, `deny.toml`, `.swiftlint.yml`, `eslint.config.*`, `biome.json` and the `@effect/language-service` settings in `tsconfig*.json`. |
+| `kotana allows` | Lists every `kotana-allow` with its file, line and reason, and the `.gitattributes` patterns that are not checked. |
+| `kotana rules` | Lists the built-in rules, the repository's rules and the rules in `Cargo.toml` lints, `clippy.toml`, `deny.toml`, `.swiftlint.yml`, `eslint.config.*`, `biome.json` and the `@effect/language-service` settings in `tsconfig*.json`. |
+| `kotana rules <id>` | Prints one built-in or repository rule. |
 | `kotana map [paths]` | Outlines types, traits, protocols, interfaces and signatures, then signals. In TypeScript, a const that holds a function with parameters, directly or passed to a call that a call returned, such as `Effect.fn("name")(function* (id) …)`, is outlined as a function (a callback passed to any other call, as in `orders.map((o) => o.id)`, leaves the const a value), and the members of an object type in a type alias or in a class's `extends` clause, such as an Effect `Context.Service` interface or `Schema.Class` fields, are listed under it. Signals: oversized files, oversized types, contracts with one implementation, function bodies copied verbatim (5 lines or more), grouped by the files that share them, three or more parameters that travel together through three or more differently named functions, methods that only pass their parameters on to a method of the same name, a top-level function defined under the same name in two or more files of one crate, Swift target or `src` package when at least one copy is private to its file (Rust without `pub`, TypeScript without `export`, Swift `private` or `fileprivate`), and a string format spelled out in three or more files outside tests: a literal of 8 characters or more that is interpolated, joined with `+`, or holds a URL, compared by its text before the first interpolation. |
 | `kotana map --since <rev>` | Shows only the declarations added or removed since a git revision. A file git sees as renamed is compared with its old path. |
-| `kotana preset [name]` | Lists the presets or prints one. |
+| `kotana preset [name]` | Lists the rule templates, the native linter configs and the agent guides, or prints one. |
 | `kotana tree <file>` | Prints a file's syntax tree, for writing `syntax` patterns. |
 
-`-C <dir>` runs in another directory. `--rules <dir>` reads rules from another directory, to try rules without writing into a repository.
+`-C <dir>` runs in another directory. `--rules <dir>` reads the repository's rules from another directory, to try rules without writing into a repository; the built-in rules still apply.
 
 ## Turning a correction into a rule
 
@@ -130,7 +133,7 @@ roles = ["type", "function", "module", "file"]
 
 `roles` picks what is checked: `type`, `function`, `module`, `field`, `variable`, `parameter`, `case` (enum cases and variants), `file` (every directory and the file name in the path). Default: all. `allow` lists exact names that pass, which makes the rule file the register of its exceptions: an `allow` entry that no declaration has any more is reported, so the list only shrinks.
 
-`module_name = "forbidden"` also reports a name equal to the name of its module, compared word by word. A Swift type named like its SwiftPM target (`Sources/<Target>/`) shadows the module, so `Hashtag.Name` stops resolving when the target `Hashtag` declares `struct Hashtag`; the `swift-type-shadows-module` preset checks this. Only SwiftPM targets count as modules: in Rust and TypeScript, `regex::Regex` is idiomatic and harmless. With `module_name`, `deny` may be left out.
+`module_name = "forbidden"` also reports a name equal to the name of its module, compared word by word. A Swift type named like its SwiftPM target (`Sources/<Target>/`) shadows the module, so `Hashtag.Name` stops resolving when the target `Hashtag` declares `struct Hashtag`; the built-in `swift-type-shadows-module` checks this. Only SwiftPM targets count as modules: in Rust and TypeScript, `regex::Regex` is idiomatic and harmless. With `module_name`, `deny` may be left out.
 
 `words` is a vocabulary: every word of a checked name must be in it, compared without case, and a name with other words fails, naming them. Use it to keep the type names of a domain to the words of its glossary. With `words`, `deny` may be left out.
 
@@ -143,7 +146,7 @@ words = ["Order", "Invoice", "Line", "Customer", "Total"]
 roles = ["type"]
 ```
 
-A word that is a vague bucket as a type or directory but plain English in a function name (`Common/` against `infersSourceFromCommonHosts`) goes in a second rule with fewer roles, as the presets do with `no-vague-names` and `no-bucket-names`.
+A word that is a vague bucket as a type or directory but plain English in a function name (`Common/` against `infersSourceFromCommonHosts`) goes in a second rule with fewer roles, as the built-in `no-vague-names` and `no-bucket-names` do.
 
 ### `[comments]`
 
@@ -231,7 +234,7 @@ regex = '\bassert(_eq|_ne)?!'
 lang = "rust"
 ```
 
-The presets `rust-tests-assert`, `swift-tests-assert` and `ts-tests-assert` ship this shape for each language. `ts-tests-assert` reads Vitest, Jest and `@effect/vitest` tests: `it`, `test`, their `.only`, `.concurrent`, `.fails`, `.each(…)`, `.skipIf(…)` and `.runIf(…)` forms, and `it.effect`, `it.live`, `it.scoped` and `it.scopedLive`. `it.prop` and `it.effect.prop` are left out, as a property can fail by returning `false`. An Effect test that only checks that an effect fails, with `yield* Effect.flip(…)`, is flagged too: assert on the error it returns.
+The built-in `rust-tests-assert`, `swift-tests-assert` and `ts-tests-assert` apply this shape to each language. `ts-tests-assert` reads Vitest, Jest and `@effect/vitest` tests: `it`, `test`, their `.only`, `.concurrent`, `.fails`, `.each(…)`, `.skipIf(…)` and `.runIf(…)` forms, and `it.effect`, `it.live`, `it.scoped` and `it.scopedLive`. `it.prop` and `it.effect.prop` are left out, as a property can fail by returning `false`. An Effect test that only checks that an effect fails, with `yield* Effect.flip(…)`, is flagged too: assert on the error it returns.
 
 A test that asserts through a function of its own passes when the regex also matches that call, so name such functions for what they do, `assert_same(a, b)` rather than `same(a, b)`, and widen the regex to `'\bassert\w*!?\s*(::<[^()\n]*>)?\('`, which also accepts a generic helper called with a turbofish, such as `assert_send_sync::<T>()`. Swift's word is `expect`: `expectSame(_:_:)`, which `swift-tests-assert` accepts.
 
@@ -422,11 +425,11 @@ type_members = 40
 | `file_lines` | Fails a source file with more lines than this. The finding is on line 1. |
 | `type_members` | Fails a type with more members than this, counted across its extensions and `impl` blocks within one crate, Swift target or package. The finding is on the type's declaration. |
 
-Set one or both. Record the files and types already over the limit with `--write-baseline`, so only those that cross it later fail. A baselined file stays quiet as it grows; lower the limit or fix it to tighten the rule. `kotana-allow: <rule-id> <reason>` on line 1 exempts a file, and on or above the declaration exempts a type.
+Set one or both. Every file and type over the limit fails, including those that were over it before the rule. `kotana-allow: <rule-id> <reason>` on line 1 exempts a file, and on or above the declaration exempts a type.
 
 ## Allowing a line
 
-Put a comment on the line or the line above. Above an item, it may also sit on top of the item's attributes, decorators and doc comments, as long as no blank line or other code comes between:
+Allow a line only when the person who owns the code says the rule is wrong for it. Put a comment on the line or the line above. Above an item, it may also sit on top of the item's attributes, decorators and doc comments, as long as no blank line or other code comes between:
 
 ```rust
 // kotana-allow: no-vague-names the generated bindings require this name
@@ -435,13 +438,9 @@ Put a comment on the line or the line above. Above an item, it may also sit on t
 pub struct CallbackHandler;
 ```
 
-The reason is required; an allow without one still fails. `kotana rules` counts the allows for each rule.
+The reason is required; an allow without one still fails. `kotana allows` lists every allow in the repository with its reason, as the record of each exception a person made, and `kotana rules` counts them for each rule. Review that list as the code changes, and delete an allow whose reason no longer holds.
 
 `kotana map` reads one more id: `kotana-allow: one-implementation <reason>` on or above a trait, protocol or interface marks it as a deliberate seam. It is then listed under "acknowledged seams" with the reason instead of under signals.
-
-## Baseline
-
-`kotana check --write-baseline` records every current finding in `.kotana/baseline.json`, matched by rule, file and line text rather than line number. Later runs fail only on new findings. When a recorded finding is fixed, `kotana check` says so; write the baseline again so it cannot come back.
 
 ## CI
 
@@ -453,7 +452,7 @@ Install a pinned release and run the check. In GitHub Actions:
 - run: kotana check
 ```
 
-Pin the version, so a new release cannot change what CI enforces; upgrade it together with the preset copies. `kotana check` exits 1 on findings and 2 on a broken rule, and reads `.kotana/baseline.json` from the repository. `kotana map --since` needs the base revision in the clone, so check out with `fetch-depth: 0` to use it.
+Pin the version, so a new release cannot change what CI enforces; a new version's built-in rules can find more, so fix those findings in the change that upgrades it. `kotana check` exits 1 on findings and 2 on a broken rule. It also fails when `.kotana/baseline.json`, from a version before 0.4, is still in the repository. `kotana map --since` needs the base revision in the clone, so check out with `fetch-depth: 0` to use it.
 
 ## Hooks
 

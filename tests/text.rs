@@ -49,7 +49,12 @@ fn each_term_is_written_after_its_name() {
     let outcome = fixture.kotana(&["check"]);
     assert_eq!(outcome.code, 1, "{}{}", outcome.stdout, outcome.stderr);
     for (index, (extension, text, expected)) in CASES.iter().enumerate() {
-        let found = outcome.stdout.matches(&format!("case{index}.{extension}:")).count();
+        let prefix = format!("case{index}.{extension}:");
+        let found = outcome
+            .findings_of("terms")
+            .iter()
+            .filter(|line| line.starts_with(&prefix))
+            .count();
         assert_eq!(found, *expected, "case {index}: {text}\n{}", outcome.stdout);
     }
     assert!(
@@ -97,13 +102,8 @@ fn a_file_named_in_a_code_span_must_exist_where_git_sees_it() {
         .write("src/main.ts", "/** Reads `App.tsx` and `Gone.tsx`. */\nexport const main = '`Gone.json`';\n");
     let outcome = fixture.kotana(&["check"]);
     assert_eq!(outcome.code, 1, "{}{}", outcome.stdout, outcome.stderr);
-    let lines: Vec<&str> = outcome
-        .stdout
-        .lines()
-        .filter(|line| !line.starts_with("    |"))
-        .collect();
     assert_eq!(
-        lines,
+        outcome.findings_of("named-files"),
         [
             "README.md:3: [named-files] `widget.js` names no file: nothing matches `**/widget.js`. Name only files that exist; fix the name or drop it.",
             "README.md:4: [named-files] `Missing.md` names no file: nothing matches `**/Missing.md`. Name only files that exist; fix the name or drop it.",

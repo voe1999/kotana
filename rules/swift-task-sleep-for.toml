@@ -1,0 +1,10 @@
+message = "Sleep for a Duration, which states its unit: Task.sleep(for: .milliseconds(200)), or the injected clock's sleep(for:), not a count of nanoseconds."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '\bsleep\s*\(\s*nanoseconds\s*:'
+
+[[example]]
+lang = "swift"
+bad = ["try await Task.sleep(nanoseconds: 200_000_000)", "try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))"]
+good = ["try await Task.sleep(for: .milliseconds(200))", "try await clock.sleep(for: .seconds(delay))"]

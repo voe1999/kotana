@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::Result;
 
 use crate::file_checks::{allowed_names_present, check_paths, check_source};
-use crate::finding::{AllowDirectives, AllowState, Baseline, Finding};
+use crate::finding::{AllowDirectives, AllowState, Finding};
 use crate::layers::check_dependencies;
 use crate::rule::{Check, Rule, SignalsCheck};
 use crate::signal_checks::check_signals;
@@ -20,8 +20,6 @@ pub(crate) struct CheckReport {
     pub findings: Vec<Finding>,
     pub rule_errors: Vec<String>,
     pub allowed: usize,
-    pub baselined: usize,
-    pub unused_baseline: usize,
 }
 
 pub(crate) fn prove(rule: &Rule, directives: &AllowDirectives) -> Vec<String> {
@@ -85,19 +83,10 @@ fn check_file(
     }
 }
 
-pub(crate) fn run_check(
-    project: &Project,
-    rules: &[Rule],
-    scope: &Scope,
-    baseline: &mut Baseline,
-) -> Result<CheckReport> {
+pub(crate) fn run_check(project: &Project, rules: &[Rule], scope: &Scope) -> Result<CheckReport> {
     let directives = AllowDirectives::new();
     let mut rule_errors: Vec<String> = rules.iter().flat_map(|rule| prove(rule, &directives)).collect();
-    let all_paths: Vec<String> = project
-        .relative_paths()
-        .into_iter()
-        .filter(|path| !path.starts_with(".kotana/"))
-        .collect();
+    let all_paths = project.checked_paths();
     let paths: Vec<String> = match scope {
         Scope::Everything => all_paths.clone(),
         Scope::Only(targets) => {
@@ -148,18 +137,14 @@ pub(crate) fn run_check(
     }
     if matches!(scope, Scope::Everything) {
         raw.extend(stale_allowed_names(rules, &allowed_names_seen));
-        for rule in &source_rules {
+        for rule in source_rules.iter().filter(|rule| !rule.built_in) {
             if !files_seen.contains(rule.id.as_str()) {
                 rule_errors.push(format!("{}: matched no files; check `include`", rule.source_path));
             }
         }
     }
 
-    let Settled {
-        mut findings,
-        allowed,
-        baselined,
-    } = settle(raw, project, &directives, baseline, loaded);
+    let Settled { mut findings, allowed } = settle(raw, project, &directives, loaded);
     findings.sort_by(|left, right| (&left.path, left.line, &left.rule).cmp(&(&right.path, right.line, &right.rule)));
     findings.dedup_by(|left, right| {
         left.path == right.path && left.line == right.line && left.rule == right.rule && left.message == right.message
@@ -168,12 +153,6 @@ pub(crate) fn run_check(
         findings,
         rule_errors,
         allowed,
-        baselined,
-        unused_baseline: if matches!(scope, Scope::Everything) {
-            baseline.unused()
-        } else {
-            0
-        },
     })
 }
 
@@ -280,19 +259,16 @@ fn stale_allowed_names(rules: &[Rule], seen: &BTreeSet<(&str, String)>) -> Vec<F
 struct Settled {
     findings: Vec<Finding>,
     allowed: usize,
-    baselined: usize,
 }
 
 fn settle(
     raw: Vec<Finding>,
     project: &Project,
     directives: &AllowDirectives,
-    baseline: &mut Baseline,
     mut loaded: BTreeMap<String, SourceFile>,
 ) -> Settled {
     let mut findings = Vec::new();
     let mut allowed = 0;
-    let mut baselined = 0;
     for mut finding in raw {
         if finding.line > 0 {
             if !loaded.contains_key(&finding.path)
@@ -313,15 +289,7 @@ fn settle(
                 }
             }
         }
-        if baseline.absorbs(&finding) {
-            baselined += 1;
-            continue;
-        }
         findings.push(finding);
     }
-    Settled {
-        findings,
-        allowed,
-        baselined,
-    }
+    Settled { findings, allowed }
 }

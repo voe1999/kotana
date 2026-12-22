@@ -1,9 +1,6 @@
 use std::collections::BTreeMap;
-use std::path::Path;
 
-use anyhow::Result;
 use regex::Regex;
-use serde::{Deserialize, Serialize};
 
 use crate::source::SourceFile;
 
@@ -103,6 +100,21 @@ impl AllowDirectives {
         counts
     }
 
+    pub(crate) fn listed(&self, text: &str) -> Vec<(usize, String, String)> {
+        text.lines()
+            .enumerate()
+            .flat_map(|(index, line)| {
+                self.directive.captures_iter(line).map(move |capture| {
+                    (
+                        index + 1,
+                        capture[1].to_string(),
+                        capture[2].trim().trim_end_matches("*/").trim().to_string(),
+                    )
+                })
+            })
+            .collect()
+    }
+
     pub(crate) fn is_directive(&self, comment: &str) -> bool {
         self.directive.is_match(comment)
     }
@@ -126,62 +138,4 @@ fn bracket_balance(line: &str) -> isize {
             _ => 0,
         })
         .sum()
-}
-
-#[derive(Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Clone)]
-struct BaselineEntry {
-    rule: String,
-    path: String,
-    excerpt: String,
-}
-
-impl BaselineEntry {
-    fn of(finding: &Finding) -> BaselineEntry {
-        BaselineEntry {
-            rule: finding.rule.clone(),
-            path: finding.path.clone(),
-            excerpt: finding.excerpt.clone(),
-        }
-    }
-}
-
-pub(crate) struct Baseline {
-    remaining: BTreeMap<BaselineEntry, usize>,
-}
-
-impl Baseline {
-    pub(crate) fn load(path: &Path) -> Result<Baseline> {
-        let mut remaining = BTreeMap::new();
-        if path.exists() {
-            let entries: Vec<BaselineEntry> = serde_json::from_str(&std::fs::read_to_string(path)?)?;
-            for entry in entries {
-                *remaining.entry(entry).or_insert(0) += 1;
-            }
-        }
-        Ok(Baseline { remaining })
-    }
-
-    pub(crate) fn absorbs(&mut self, finding: &Finding) -> bool {
-        match self.remaining.get_mut(&BaselineEntry::of(finding)) {
-            Some(count) if *count > 0 => {
-                *count -= 1;
-                true
-            }
-            _ => false,
-        }
-    }
-
-    pub(crate) fn unused(&self) -> usize {
-        self.remaining.values().sum()
-    }
-
-    pub(crate) fn write(path: &Path, findings: &[Finding]) -> Result<()> {
-        let mut entries: Vec<BaselineEntry> = findings.iter().map(BaselineEntry::of).collect();
-        entries.sort();
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(path, serde_json::to_string_pretty(&entries)? + "\n")?;
-        Ok(())
-    }
 }

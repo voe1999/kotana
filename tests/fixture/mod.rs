@@ -56,6 +56,13 @@ pub(crate) struct Outcome {
     pub(crate) stderr: String,
 }
 
+impl Outcome {
+    pub(crate) fn findings_of(&self, rule: &str) -> Vec<&str> {
+        let tag = format!(" [{rule}] ");
+        self.stdout.lines().filter(|line| line.contains(&tag)).collect()
+    }
+}
+
 pub(crate) fn run_in(directory: &Path, arguments: &[&str]) -> Outcome {
     let output = Command::new(env!("CARGO_BIN_EXE_kotana"))
         .current_dir(directory)

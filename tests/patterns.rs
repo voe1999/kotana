@@ -34,8 +34,9 @@ fn a_regex_pattern_skips_comments_unless_asked() {
         // kotana-allow: no-skipped-tests fixture text for the skip rule itself
         .write("a.test.ts", "// it.skip is banned\nit.skip('loads', () => {});\n");
     let outcome = fixture.kotana(&["check"]);
+    let found = outcome.findings_of("skip").join("\n");
     assert!(
-        outcome.stdout.contains("a.test.ts:2:") && !outcome.stdout.contains("a.test.ts:1:"),
+        found.contains("a.test.ts:2:") && !found.contains("a.test.ts:1:"),
         "{}",
         outcome.stdout
     );
@@ -76,7 +77,12 @@ good = "import AppKit\nfinal class FeedView: NSView {}"
         "{}",
         outcome.stdout
     );
-    assert_eq!(outcome.stdout.lines().count(), 1, "{}", outcome.stdout);
+    assert_eq!(
+        outcome.findings_of("mac-files-use-appkit").len(),
+        1,
+        "{}",
+        outcome.stdout
+    );
 }
 
 #[test]
@@ -84,7 +90,7 @@ fn a_required_pattern_can_apply_to_each_item() {
     let fixture = Fixture::new();
     fixture
         .rule(
-            "rust-tests-assert",
+            "tests-must-assert",
             r##"
 message = "A test must assert."
 [required]
@@ -124,7 +130,7 @@ good = "it('loads', () => { expect(load()).toBe(1); });"
     assert_eq!(outcome.code, 1, "{}", outcome.stderr);
     assert!(
         outcome.stdout.contains(
-            "src/lib.rs:4: [rust-tests-assert] nothing in this `function_item` matches `\\bassert(_eq|_ne)?!`. A test must assert."
+            "src/lib.rs:4: [tests-must-assert] nothing in this `function_item` matches `\\bassert(_eq|_ne)?!`. A test must assert."
         ),
         "{}",
         outcome.stdout
@@ -137,7 +143,7 @@ good = "it('loads', () => { expect(load()).toBe(1); });"
         outcome.stdout
     );
     assert_eq!(
-        outcome.stdout.matches("nothing in this").count(),
+        outcome.findings_of("tests-must-assert").len() + outcome.findings_of("ts-tests-expect").len(),
         2,
         "{}",
         outcome.stdout
@@ -189,17 +195,20 @@ fn a_selector_matches_a_node_that_only_parses_in_context() {
             r#"
 message = "Handle the error."
 [pattern]
+# kotana-allow: no-swallowed-errors this rule fixture quotes a swallowed error as data
 syntax = "match $X { Err(_) => {} }"
 selector = "match_arm"
 lang = "rust"
 [[example]]
 lang = "rust"
+# kotana-allow: no-swallowed-errors this rule fixture quotes a swallowed error as data
 bad = "fn f(r: Result<u8, ()>) { match r { Ok(v) => drop(v), Err(_) => {} } }"
 good = "fn f(r: Result<u8, ()>) { match r { Ok(v) => drop(v), Err(e) => panic!(\"{e:?}\") } }"
 "#,
         )
         .write(
             "src/lib.rs",
+            // kotana-allow: no-swallowed-errors this rule fixture quotes a swallowed error as data
             "fn f(r: Result<u8, ()>) {\n    match r {\n        Ok(v) => drop(v),\n        Err(_) => {}\n    }\n    match r {\n        Ok(v) => drop(v),\n        Err(e) => drop(e),\n    }\n}\n",
         );
     let outcome = fixture.kotana(&["check"]);
@@ -272,7 +281,7 @@ good = "func names() -> [String] { [\"@Test\"] }"
         outcome.stdout
     );
     assert_eq!(
-        outcome.stdout.matches("nothing in this").count(),
+        outcome.findings_of("tests-assert").len() + outcome.findings_of("swift-tests-expect").len(),
         2,
         "{}",
         outcome.stdout
@@ -280,10 +289,9 @@ good = "func names() -> [String] { [\"@Test\"] }"
 }
 
 #[test]
-fn the_skipped_tests_preset_passes_the_swiftui_disabled_modifier() {
+fn the_skipped_tests_rule_passes_the_swiftui_disabled_modifier() {
     let fixture = Fixture::new();
     fixture
-        .rule("no-skipped-tests", include_str!("../presets/rules/no-skipped-tests.toml"))
         .write(
             "App/SaveButton.swift",
             "import SwiftUI\n\nstruct SaveButton: View {\n  let isSaving: Bool\n\n  var body: some View {\n    Button(\"Save\") {}\n      .disabled(isSaving)\n  }\n}\n",
@@ -337,11 +345,7 @@ bad = "Run playwright before merging."
     let outcome = fixture.kotana(&["check"]);
     assert_eq!(outcome.code, 1, "{}", outcome.stderr);
     assert_eq!(
-        outcome
-            .stdout
-            .lines()
-            .filter(|line| line.contains(": ["))
-            .collect::<Vec<_>>(),
+        outcome.findings_of("prose"),
         [
             "README.md:3: [prose] In prose, say end-to-end test, not the tool's name.",
             "src/run.ts:3: [prose] In prose, say end-to-end test, not the tool's name.",
@@ -374,4 +378,33 @@ bad = "Run playwright before merging."
         "{}",
         unknown.stderr
     );
+}
+
+#[test]
+fn the_swift_6_rule_reads_build_settings_and_allows_a_migrating_xcconfig() {
+    let fixture = Fixture::new();
+    fixture
+        .write(
+            "App.xcodeproj/project.pbxproj",
+            "\t\t\t\tSWIFT_VERSION = 6.0;\n\t\t\t\tSWIFT_VERSION = 5.0;\n",
+        )
+        .write(
+            "Config/Legacy.xcconfig",
+            "// kotana-allow: swift-6-language-mode the legacy target still has Sendable errors to fix\nSWIFT_VERSION = 5\n",
+        )
+        .write("Package.swift", "// swift-tools-version:5.9\nimport PackageDescription\n");
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1, "{}{}", outcome.stdout, outcome.stderr);
+    let found: Vec<&str> = outcome
+        .findings_of("swift-6-language-mode")
+        .into_iter()
+        .map(|line| line.split(" [").next().unwrap_or(line))
+        .collect();
+    assert_eq!(
+        found,
+        ["App.xcodeproj/project.pbxproj:2:", "Package.swift:1:"],
+        "{}",
+        outcome.stdout
+    );
+    assert!(outcome.stderr.contains("1 allowed inline"), "{}", outcome.stderr);
 }

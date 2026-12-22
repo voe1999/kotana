@@ -1,0 +1,20 @@
+message = "Shared mutable state lives in an actor, not behind a lock. Where an API must stay synchronous, such as a synchronous protocol requirement or a C callback, use Mutex from Synchronization (iOS 18, macOS 15) in a let and touch it only through withLock; a type that needs it on an older OS gets a kotana-allow naming that OS."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '\bNS(Recursive)?Lock\b|\bos_unfair_lock\w*|\bpthread_(mutex|rwlock)\w*|\bOSAllocatedUnfairLock\b|\bobjc_sync_(enter|exit)\b'
+
+[[example]]
+lang = "swift"
+bad = [
+  "final class Counter: @unchecked Sendable { private let lock = NSLock(); private var value = 0 }",
+  "let lock = NSRecursiveLock()",
+  "private var lock = os_unfair_lock()",
+  "let state = OSAllocatedUnfairLock(initialState: 0)",
+  "pthread_mutex_lock(&mutex)",
+  "objc_sync_enter(self)",
+]
+good = [
+  "actor Counter { private var value = 0; func increment() -> Int { value += 1; return value } }",
+  "final class Registry: Sendable { private let names = Mutex<[String]>([]) }",
+]

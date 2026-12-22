@@ -9,6 +9,7 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use regex::Regex;
 use serde::Deserialize;
 
+use crate::builtin_rules::BUILTIN_RULES;
 use crate::declared_names::{ALL_NAME_ROLES, NameRole, words_of};
 use crate::doc_comments::DOCUMENTED_ROLES;
 use crate::rule::{
@@ -152,6 +153,34 @@ pub(crate) fn load_rules(directory: &Path, relative_directory: &str) -> Result<V
         .collect()
 }
 
+pub(crate) fn built_in_rules() -> Result<Vec<Rule>> {
+    BUILTIN_RULES
+        .iter()
+        .map(|(id, text)| {
+            let source_path = format!("built in: {id}");
+            let mut rule = parse_rule(id, &source_path, text).with_context(|| source_path.clone())?;
+            rule.built_in = true;
+            Ok(rule)
+        })
+        .collect()
+}
+
+pub(crate) fn project_and_built_in_rules(directory: &Path, relative_directory: &str) -> Result<Vec<Rule>> {
+    let own = load_rules(directory, relative_directory)?;
+    if let Some(copy) = own
+        .iter()
+        .find(|rule| BUILTIN_RULES.iter().any(|(id, _)| *id == rule.id))
+    {
+        bail!(
+            "{} has the name of a rule built into kotana, which always applies; delete the file, or give a rule of your own another name",
+            copy.source_path
+        );
+    }
+    let mut rules = built_in_rules()?;
+    rules.extend(own);
+    Ok(rules)
+}
+
 pub(crate) fn parse_rule(id: &str, source_path: &str, text: &str) -> Result<Rule> {
     let file: RuleFile = toml::from_str(text)?;
     let checks = [
@@ -228,6 +257,7 @@ pub(crate) fn parse_rule(id: &str, source_path: &str, text: &str) -> Result<Rule
         id: id.to_string(),
         message: file.message,
         source_path: source_path.to_string(),
+        built_in: false,
         include: if file.include.is_empty() {
             None
         } else {

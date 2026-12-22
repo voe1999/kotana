@@ -1,0 +1,27 @@
+message = "Stay inside Swift's checked concurrency: Sendable by construction (an actor or a value type), withCheckedContinuation, structured tasks, and @concurrent or Task { @concurrent in } to run work off an actor. A @preconcurrency import or conformance turns the compiler's errors into warnings. An exception gets a kotana-allow saying why it is safe and what would remove it."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '@unchecked\s+Sendable\b|\bnonisolated\(unsafe\)|\bwithUnsafe(Throwing)?Continuation\b|\bTask\.detached\b|@preconcurrency\s+import\b|[:,]\s*@preconcurrency\b'
+
+[[example]]
+lang = "swift"
+bad = [
+  "final class Cache: @unchecked Sendable { var items: [String] = [] }",
+  "nonisolated(unsafe) var shared = 0",
+  "let value = await withUnsafeContinuation { continuation in start(continuation) }",
+  "Task.detached { await work() }",
+  "@preconcurrency import Legacy",
+  "extension Coordinator: @preconcurrency LegacyDelegate {}",
+  "final class Coordinator: NSObject, @preconcurrency LegacyDelegate {}",
+]
+good = [
+  "actor Cache { var items: [String] = [] }",
+  "final class Cache: Sendable { let items: Mutex<[String]> }",
+  "let value = await withCheckedContinuation { continuation in start(continuation) }",
+  "Task { await work() }",
+  "Task { @concurrent in await work() }",
+  "import Legacy",
+  "extension Coordinator: @MainActor LegacyDelegate {}",
+  "@preconcurrency public func run(_ body: @Sendable () -> Void) {}",
+]

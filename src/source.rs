@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 use ast_grep_core::tree_sitter::{LanguageExt, StrDoc};
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
+use globset::{GlobBuilder, GlobMatcher};
 use ignore::WalkBuilder;
 
 pub(crate) type SyntaxTree = AstGrep<StrDoc<SupportLang>>;
@@ -67,6 +68,50 @@ impl Project {
         paths
     }
 
+    pub(crate) fn checked_paths(&self) -> Vec<String> {
+        let not_ours = self.not_ours();
+        self.relative_paths()
+            .into_iter()
+            .filter(|path| !path.starts_with(".kotana/"))
+            .filter(|path| !not_ours.iter().any(|entry| entry.covers(path)))
+            .collect()
+    }
+
+    pub(crate) fn not_ours(&self) -> Vec<NotOurs> {
+        let Ok(text) = std::fs::read_to_string(self.root.join(".gitattributes")) else {
+            return Vec::new();
+        };
+        text.lines()
+            .enumerate()
+            .filter_map(|(index, line)| {
+                let mut words = line.split_whitespace();
+                let pattern = words.next().filter(|pattern| !pattern.starts_with('#'))?;
+                let attribute = words.find_map(|word| {
+                    NOT_OURS_ATTRIBUTES
+                        .iter()
+                        .find(|name| word == **name || word == format!("{name}=true"))
+                })?;
+                let anchored = pattern.strip_prefix('/').unwrap_or(pattern);
+                let glob = if pattern.trim_end_matches('/').contains('/') {
+                    anchored.to_string()
+                } else {
+                    format!("**/{anchored}")
+                };
+                let matcher = GlobBuilder::new(&glob)
+                    .literal_separator(true)
+                    .build()
+                    .ok()?
+                    .compile_matcher();
+                Some(NotOurs {
+                    line: index + 1,
+                    pattern: pattern.to_string(),
+                    attribute: (*attribute).to_string(),
+                    matcher,
+                })
+            })
+            .collect()
+    }
+
     pub(crate) fn relative(&self, path: &Path) -> Option<String> {
         let relative = path.strip_prefix(&self.root).ok()?;
         Some(relative.to_string_lossy().replace('\\', "/"))
@@ -75,6 +120,21 @@ impl Project {
     pub(crate) fn read(&self, relative_path: &str) -> Option<SourceFile> {
         let text = std::fs::read_to_string(self.root.join(relative_path)).ok()?;
         Some(SourceFile::new(relative_path.to_string(), text))
+    }
+}
+
+const NOT_OURS_ATTRIBUTES: &[&str] = &["linguist-vendored", "linguist-generated"];
+
+pub(crate) struct NotOurs {
+    pub line: usize,
+    pub pattern: String,
+    pub attribute: String,
+    matcher: GlobMatcher,
+}
+
+impl NotOurs {
+    pub(crate) fn covers(&self, path: &str) -> bool {
+        self.matcher.is_match(path)
     }
 }
 

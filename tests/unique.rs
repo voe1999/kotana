@@ -42,11 +42,7 @@ fn an_exported_name_declared_in_two_units_is_reported_at_each() {
     let total = "`Total` is exported from 2 units: `@x/billing` at packages/billing/src/total.ts:1, `@x/orders` at packages/orders/src/total.ts:1. Give each exported name one home and import it from there.";
     let parse = "`parseOrder` is exported from 2 units: `@x/billing` at packages/billing/src/total.ts:4, `@x/orders` at packages/orders/src/total.ts:2. Give each exported name one home and import it from there.";
     assert_eq!(
-        outcome
-            .stdout
-            .lines()
-            .filter(|line| line.contains(": ["))
-            .collect::<Vec<_>>(),
+        outcome.findings_of("unique-exports"),
         [
             format!("Sources/App/Money.swift:1: [unique-exports] {money}"),
             format!("Sources/Core/Money.swift:1: [unique-exports] {money}"),

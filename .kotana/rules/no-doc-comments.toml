@@ -1,0 +1,9 @@
+message = "No doc comments either: let names and types say it. A needed exception starts with SAFETY:, INVARIANT: or WORKAROUND: and says why."
+
+[comments]
+allow = ['^//([^/!]|$)', '^/\*([^*]|$)']
+
+[[example]]
+lang = "rust"
+bad = ["/// Opens a stream.\nfn open() {}", "//! The stream module.\nfn open() {}"]
+good = ["fn open_stream() {}"]

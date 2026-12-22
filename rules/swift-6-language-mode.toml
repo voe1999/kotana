@@ -1,0 +1,39 @@
+message = "Build every Swift target in the Swift 6 language mode, where data races are compile errors: SWIFT_VERSION = 6, swift-tools-version 6 or later, no .v5 language mode, no minimal or targeted strict concurrency. Migrate one module at a time, outermost first. A target still migrating keeps its setting in an .xcconfig with a kotana-allow, since Xcode drops comments from project.pbxproj."
+include = ["**/*.pbxproj", "**/*.xcconfig", "**/project.yml", "**/Project.swift", "**/Package.swift", "**/Package@swift-*.swift"]
+
+[pattern]
+regex = '\bSWIFT_VERSION(\[[^\]\n]*\])*"?\s*[=:]\s*"?[1-5](\.[0-9]+)*\b|swift-tools-version:\s*[1-5]\.|\bswiftLanguage(Modes|Versions)\s*:\s*\[[^\]]*\.v[45]\b|\.swiftLanguageMode\s*\(\s*\.v[45]\b|-swift-version"?[\s,"]+[45]\b|\bSWIFT_STRICT_CONCURRENCY(\[[^\]\n]*\])*"?\s*[=:]\s*"?(minimal|targeted)\b|-strict-concurrency=(minimal|targeted)\b|StrictConcurrency=(minimal|targeted)\b'
+in_comments = true
+
+[[example]]
+path = "App.xcodeproj/project.pbxproj"
+bad = [
+  "\t\t\t\tSWIFT_VERSION = 5.0;",
+  "\t\t\t\tSWIFT_STRICT_CONCURRENCY = minimal;",
+  "\t\t\t\tOTHER_SWIFT_FLAGS = \"-swift-version 5\";",
+]
+good = ["\t\t\t\tSWIFT_VERSION = 6.0;\n\t\t\t\tSWIFT_STRICT_CONCURRENCY = complete;"]
+
+[[example]]
+path = "Config/Base.xcconfig"
+bad = ["SWIFT_VERSION = 5", "SWIFT_VERSION[sdk=macosx*] = 4.2"]
+good = ["SWIFT_VERSION = 6"]
+
+[[example]]
+path = "project.yml"
+bad = ["settings:\n  base:\n    SWIFT_VERSION: \"5.9\""]
+good = ["settings:\n  base:\n    SWIFT_VERSION: \"6.0\""]
+
+[[example]]
+path = "Package.swift"
+bad = [
+  "// swift-tools-version:5.9\nimport PackageDescription",
+  "// swift-tools-version: 6.0\nlet package = Package(name: \"A\", swiftLanguageModes: [.v5, .v6])",
+  "// swift-tools-version: 6.0\nlet package = Package(name: \"A\", swiftLanguageVersions: [.v5])",
+  "// swift-tools-version: 6.2\nlet target = Target.target(name: \"A\", swiftSettings: [.swiftLanguageMode(.v5)])",
+  "// swift-tools-version: 6.2\nlet settings: [SwiftSetting] = [.enableExperimentalFeature(\"StrictConcurrency=targeted\")]",
+]
+good = [
+  "// swift-tools-version: 6.0\nlet package = Package(name: \"A\", swiftLanguageModes: [.v6])",
+  "// swift-tools-version: 6.2\nimport PackageDescription\nlet package = Package(name: \"A\", targets: [.target(name: \"A\", swiftSettings: [.swiftLanguageMode(.v6)])])",
+]

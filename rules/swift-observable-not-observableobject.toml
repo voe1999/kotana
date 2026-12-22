@@ -1,0 +1,20 @@
+message = "Model state with @Observable (iOS 17, macOS 14), not ObservableObject: views hold it in @State, pass it plainly or through @Bindable and @Environment, and code that needs a stream of changes reads Observations. A target below iOS 17 or macOS 14 leaves this rule out."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '\bObservableObject\b|@Published\b|@StateObject\b|@ObservedObject\b|@EnvironmentObject\b'
+
+[[example]]
+lang = "swift"
+bad = [
+  "final class Library: ObservableObject { @Published var books: [Book] = [] }",
+  "struct Shelf: View { @StateObject var library = Library() }",
+  "struct Row: View { @ObservedObject var book: Book }",
+  "struct Root: View { @EnvironmentObject var library: Library }",
+]
+good = [
+  "@Observable final class Library { var books: [Book] = [] }",
+  "struct Shelf: View { @State private var library = Library() }",
+  "struct Row: View { @Bindable var book: Book }",
+  "struct Root: View { @Environment(Library.self) private var library }",
+]

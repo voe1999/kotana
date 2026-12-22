@@ -23,8 +23,9 @@ fn a_generated_file_is_neither_checked_nor_mapped() {
         "export const label = \"do not edit\";\nexport class NoteManager {}\n",
     );
     let outcome = fixture.kotana(&["check"]);
-    assert!(
-        outcome.stdout.starts_with("src/notes.ts:2: [vague]"),
+    assert_eq!(
+        outcome.findings_of("vague"),
+        ["src/notes.ts:2: [vague] `NoteManager` uses \"manager\". Name the mechanism."],
         "{}",
         outcome.stdout
     );
@@ -52,7 +53,7 @@ fn only_the_named_files_are_reported_in_hook_mode() {
 }
 
 #[test]
-fn every_preset_rule_proves_itself() {
+fn every_built_in_and_template_rule_proves_itself() {
     let fixture = Fixture::new();
     let presets = run_in(&fixture.root, &["preset"]).stdout;
     for name in presets.lines().filter(|line| line.starts_with("rules/")) {
@@ -74,6 +75,14 @@ fn every_preset_rule_proves_itself() {
         .write("src/main.rs", "fn main() {}\n")
         .write("base-unit/src/lib.rs", "pub fn add(a: u32, b: u32) -> u32 { a + b }\n")
         .write("Sources/App/App.swift", "let x = 1\n")
+        .write(
+            "Package.swift",
+            "// swift-tools-version: 6.2\nimport PackageDescription\n\nlet package = Package(name: \"App\")\n",
+        )
+        .write(
+            "Tests/AppTests/AppTests.swift",
+            "import Testing\n\n@Test func adds() {\n  #expect(1 + 1 == 2)\n}\n",
+        )
         .write("web/a.ts", "export const y = 1;\n")
         .write("README.md", "# x\n");
     let outcome = fixture.kotana(&["check"]);
@@ -123,12 +132,6 @@ fn a_signals_rule_fails_a_file_or_type_that_grows_past_its_limit() {
         "{}",
         outcome.stdout
     );
-    assert_eq!(fixture.kotana(&["check", "--write-baseline"]).code, 0);
-    fixture.write(
-        "src/lib.rs",
-        "pub struct Big;\nimpl Big {\n    fn a() {}\n    fn b() {}\n}\nfn e() {}\n",
-    );
-    assert_eq!(fixture.kotana(&["check"]).code, 0);
     fixture.write(
         "src/grown.rs",
         "fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\nfn e() {}\n",
@@ -136,9 +139,7 @@ fn a_signals_rule_fails_a_file_or_type_that_grows_past_its_limit() {
     let outcome = fixture.kotana(&["check"]);
     assert_eq!(outcome.code, 1, "{}", outcome.stderr);
     assert!(
-        outcome
-            .stdout
-            .starts_with("src/grown.rs:1: [size] 5 lines, more than 4."),
+        outcome.stdout.contains("src/grown.rs:1: [size] 5 lines, more than 4."),
         "{}",
         outcome.stdout
     );

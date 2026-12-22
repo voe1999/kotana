@@ -4,6 +4,7 @@ macro_rules! say {
     };
 }
 
+mod builtin_rules;
 mod check;
 mod comments;
 mod declared_names;
@@ -42,21 +43,20 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 
 use check::{Scope, run_check};
-use finding::{AllowDirectives, Baseline};
-use rule_file::load_rules;
+use finding::AllowDirectives;
+use rule_file::project_and_built_in_rules;
 use signals::SignalLimits;
 use source::{Project, SourceFile, SyntaxNode};
 
-const ABOUT: &str = "Turns corrections into checks. Rules live in .kotana/rules/*.toml, one file per rule.";
+const ABOUT: &str = "Turns corrections into checks. Its built-in rules always apply; a repository adds its own in .kotana/rules/*.toml.";
 
-const LONG_ABOUT: &str = "Turns corrections into checks. Rules live in .kotana/rules/*.toml, one file per rule.
+const LONG_ABOUT: &str = "Turns corrections into checks. Its built-in rules always apply to every repository, and cannot be turned off or edited; `kotana rules` lists them. A repository adds rules of its own in .kotana/rules/*.toml, one file per rule.
 
 A rule file has a message that names the fix, one check ([names], [comments], [pattern], [required], [files], [layers] or [forbid]), optional include/exclude globs, and [[example]] tables with bad and good code. kotana proves every rule on its examples before trusting it.
 
-Allow one line with a comment on it or the line above: kotana-allow: <rule-id> <reason>
-Grandfather existing findings with `kotana check --write-baseline`.
+Allow one line, when the person who owns the code says so, with a comment on it or the line above: kotana-allow: <rule-id> <reason>. `kotana allows` lists every allow with its reason.
 
-Start a project from the presets: `kotana preset` lists them, `kotana preset <name>` prints one.";
+Templates for a repository's own rules, and configs for native linters: `kotana preset` lists them, `kotana preset <name>` prints one.";
 
 #[derive(Parser)]
 #[command(name = "kotana", version, about = ABOUT, long_about = LONG_ABOUT)]
@@ -76,18 +76,18 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    #[command(about = "Run the project's rules; exit 1 on findings, 2 on a broken rule")]
+    #[command(about = "Run the built-in and the repository's rules; exit 1 on findings, 2 on a broken rule")]
     Check {
         #[arg(help = "Only report on these files (for edit hooks)")]
         paths: Vec<PathBuf>,
-        #[arg(
-            long,
-            help = "Record current findings in .kotana/baseline.json so only new ones fail"
-        )]
-        write_baseline: bool,
     },
-    #[command(about = "List every rule: kotana's own and those in native linter configs")]
-    Rules,
+    #[command(about = "List every rule: built in, the repository's own, and native linter configs; or print one")]
+    Rules {
+        #[arg(help = "Print this rule's file")]
+        id: Option<String>,
+    },
+    #[command(about = "List every kotana-allow in the repository with its rule and reason")]
+    Allows,
     #[command(about = "Outline types and signatures for review; --since shows only what changed")]
     Map {
         paths: Vec<PathBuf>,
@@ -104,7 +104,7 @@ enum Command {
     },
     #[command(about = "Print a file's syntax tree, to help write [pattern] syntax rules")]
     Tree { file: PathBuf },
-    #[command(about = "List the presets, or print one")]
+    #[command(about = "List the templates and native linter configs, or print one")]
     Preset { name: Option<String> },
 }
 
@@ -142,15 +142,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 );
             }
             match command {
-                Command::Check { paths, write_baseline } => {
-                    let mode = if write_baseline {
-                        BaselineMode::Write
-                    } else {
-                        BaselineMode::Apply
-                    };
-                    run_check_command(&project, &paths, mode)
-                }
-                Command::Rules => list_rules(&project),
+                Command::Check { paths } => run_check_command(&project, &paths),
+                Command::Rules { id: Some(id) } => print_rule(&project, &id),
+                Command::Rules { id: None } => list_rules(&project),
+                Command::Allows => list_allows(&project),
                 Command::Map {
                     paths,
                     since,
@@ -172,7 +167,7 @@ fn project_rules(project: &Project) -> Result<Vec<rule::Rule>> {
         .as_ref()
         .map(|directory| directory.display().to_string())
         .unwrap_or_else(|| ".kotana/rules".to_string());
-    load_rules(&project.rules_directory(), &label)
+    project_and_built_in_rules(&project.rules_directory(), &label)
 }
 
 fn relative_targets(project: &Project, paths: &[PathBuf]) -> Vec<String> {
@@ -191,42 +186,21 @@ fn relative_targets(project: &Project, paths: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
-enum BaselineMode {
-    Apply,
-    Write,
-}
-
-fn run_check_command(project: &Project, paths: &[PathBuf], mode: BaselineMode) -> Result<ExitCode> {
-    let rules = project_rules(project)?;
-    if rules.is_empty() {
+fn run_check_command(project: &Project, paths: &[PathBuf]) -> Result<ExitCode> {
+    if project.baseline_path().exists() {
         bail!(
-            "no rules in {}; start from `kotana preset`",
-            project.rules_directory().display()
+            "kotana has no baseline: every finding fails. Fix the findings in .kotana/baseline.json and delete the file"
         );
     }
+    let rules = project_rules(project)?;
     let scope = if paths.is_empty() {
         Scope::Everything
     } else {
         Scope::Only(relative_targets(project, paths))
     };
-    let mut baseline = match mode {
-        BaselineMode::Write => Baseline::load(Path::new(""))?,
-        BaselineMode::Apply => Baseline::load(&project.baseline_path())?,
-    };
-    let report = run_check(project, &rules, &scope, &mut baseline)?;
+    let report = run_check(project, &rules, &scope)?;
     for error in &report.rule_errors {
         eprintln!("rule error: {error}");
-    }
-    if let BaselineMode::Write = mode {
-        if !report.rule_errors.is_empty() {
-            bail!("fix the rule errors before writing a baseline");
-        }
-        Baseline::write(&project.baseline_path(), &report.findings)?;
-        say!(
-            "baselined {} finding(s) in .kotana/baseline.json",
-            report.findings.len()
-        );
-        return Ok(ExitCode::SUCCESS);
     }
     for finding in &report.findings {
         say!("{}", finding.render());
@@ -235,16 +209,7 @@ fn run_check_command(project: &Project, paths: &[PathBuf], mode: BaselineMode) -
     if report.allowed > 0 {
         summary.push_str(&format!(", {} allowed inline", report.allowed));
     }
-    if report.baselined > 0 {
-        summary.push_str(&format!(", {} baselined", report.baselined));
-    }
     eprintln!("{summary}");
-    if report.unused_baseline > 0 {
-        eprintln!(
-            "{} baseline entr(ies) are fixed; run `kotana check --write-baseline` so they cannot come back",
-            report.unused_baseline
-        );
-    }
     Ok(if !report.rule_errors.is_empty() {
         ExitCode::from(2)
     } else if !report.findings.is_empty() {
@@ -302,6 +267,44 @@ fn list_rules(project: &Project) -> Result<ExitCode> {
             row.detail
         );
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_rule(project: &Project, id: &str) -> Result<ExitCode> {
+    if let Some((_, text)) = builtin_rules::BUILTIN_RULES.iter().find(|(name, _)| *name == id) {
+        write!(std::io::stdout().lock(), "{text}")?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let path = project.rules_directory().join(format!("{id}.toml"));
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        bail!("no rule named `{id}`; `kotana rules` lists them");
+    };
+    write!(std::io::stdout().lock(), "{text}")?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn list_allows(project: &Project) -> Result<ExitCode> {
+    let directives = AllowDirectives::new();
+    let mut total = 0;
+    for path in project.checked_paths() {
+        let Some(file) = project.read(&path) else {
+            continue;
+        };
+        for (line, rule, reason) in directives.listed(&file.text) {
+            total += 1;
+            say!("{path}:{line}: [{rule}] {reason}");
+        }
+    }
+    let not_ours = project.not_ours();
+    for entry in &not_ours {
+        say!(
+            ".gitattributes:{}: [{}] not checked: {}",
+            entry.line,
+            entry.attribute,
+            entry.pattern
+        );
+    }
+    eprintln!("{total} allow(s), {} path pattern(s) not checked", not_ours.len());
     Ok(ExitCode::SUCCESS)
 }
 

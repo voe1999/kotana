@@ -3,7 +3,7 @@ include = ["**/*.md"]
 exclude = ["**/node_modules/**"]
 
 [files]
-allow = ["README.md", "presets/taste.md", "presets/agent-guide.md"]
+allow = ["README.md", "presets/taste.md", "presets/agent-guide.md", "presets/swift/concurrency.md"]
 
 [[example]]
 bad = ["docs/notes.md", "NOTES.md"]

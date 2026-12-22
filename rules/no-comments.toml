@@ -1,0 +1,37 @@
+message = "No comments that narrate: let names and types say it. A doc comment (///, //! or /** */) documents the item below it; any other comment starts with SAFETY:, INVARIANT: or WORKAROUND: and says why."
+exclude = ["**/*.d.ts"]
+
+[comments]
+allow = [
+  '^///',
+  '^//!',
+  '^/\*\*',
+  '^//\s*swift-tools-version:',
+  '^//\s*(SAFETY|INVARIANT|WORKAROUND):',
+  '^/\*\s*(SAFETY|INVARIANT|WORKAROUND):',
+  '^//\s*swiftlint:',
+  '^//\s*(eslint-|@ts-|biome-ignore|prettier-ignore)',
+  '^/\*\s*(eslint-|@ts-|biome-ignore|prettier-ignore)',
+  '^//\s*@(effect-|vitest-environment|jsx|vite-ignore|deprecated\b)',
+  '^/\*\s*[#@]__(PURE|NO_SIDE_EFFECTS)__\s*\*/',
+]
+
+[[example]]
+lang = "rust"
+bad = ["fn f() {\n    // increment the counter\n    x += 1;\n}", "/* old version */\nfn g() {}"]
+good = ["/// Opens a stream.\nfn open() {}", "//! The stream module.\nfn open() {}", "// SAFETY: the pointer outlives the call.\nfn f() {}"]
+
+[[example]]
+lang = "swift"
+bad = ["// MARK: - Helpers\nfunc f() {}"]
+good = ["/// Loads the list.\nfunc load() {}", "// swiftlint:disable:next force_cast\nlet x = y as! Z"]
+
+[[example]]
+lang = "ts"
+bad = ["// the user id\nconst id = 1;"]
+good = [
+  "/** The user id. */\nconst id = 1;",
+  "// @ts-expect-error the fixture is partial\nconst id = 1;",
+  "// @effect-diagnostics-next-line floatingEffect:off\nEffect.log('started');",
+  "const layer = /*#__PURE__*/ Layer.succeed(Clock, clock);",
+]

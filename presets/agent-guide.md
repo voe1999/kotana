@@ -1,6 +1,6 @@
 ## Conventions: kotana
 
-This repository's conventions are checks. `.kotana/rules/` holds one rule per correction a person has made, and `kotana check` fails when the mistake comes back. The judgment calls no check can make are in `kotana preset taste.md`; read it before writing code here.
+This repository's conventions are checks. kotana's built-in rules apply to every repository, `.kotana/rules/` holds one rule per correction a person has made here, and `kotana check` fails when the mistake comes back. Every finding fails; there is no baseline. The judgment calls no check can make are in `kotana preset taste.md`, and for concurrent Swift in `kotana preset swift/concurrency.md`; read them before writing code here.
 
 ### Before writing code
 
@@ -11,8 +11,8 @@ This repository's conventions are checks. `.kotana/rules/` holds one rule per co
 
 - Run `kotana check`. Exit 0 is clean, 1 means findings, 2 means a broken rule.
 - Each finding names its rule and the fix. Change the code to follow the message.
-- If the rule is wrong for one line, put `kotana-allow: <rule-id> <reason>` in a comment on that line or above it (above its attributes and doc comment is fine), with a reason a reviewer would accept. If the rule is wrong in general, tell the person; do not change it to make the check pass.
-- Never write to `.kotana/baseline.json` to get past findings, and never narrow a rule's `include`, widen its `exclude` or loosen its pattern to silence it. The baseline is for findings that existed before a rule did.
+- Never add a `kotana-allow` on your own. If you think a rule is wrong for a line, ask the person; only when they say so, put `kotana-allow: <rule-id> <reason>` in a comment on that line or above it (above its attributes and doc comment is fine), with their reason. `kotana allows` lists every allow, and the person reviews it.
+- Never narrow a rule's `include`, widen its `exclude`, loosen its pattern or delete it to silence a finding, never mark code `linguist-vendored` or `linguist-generated` in `.gitattributes` or add a generated marker unless a tool generated it. The built-in rules cannot be changed; if one is wrong in general, tell the person.
 - Run the native linters too; `kotana rules` lists what they and kotana enforce.
 - To review a branch, run `kotana map --since main`: it lists only the declarations added and removed.
 

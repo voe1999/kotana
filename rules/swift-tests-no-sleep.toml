@@ -1,0 +1,17 @@
+message = "A test never sleeps to wait for work, which makes it slow and still flaky. Await the work itself, use confirmation for events and callbacks, or inject a clock the test advances."
+include = ["**/*Tests/**/*.swift", "**/Tests/**/*.swift", "**/*Tests.swift"]
+
+[pattern]
+regex = '\bTask\.sleep\b'
+
+[[example]]
+path = "Tests/SyncTests/SyncTests.swift"
+bad = [
+  "@Test func syncs() async throws {\n  store.startSync()\n  try await Task.sleep(for: .seconds(1))\n  #expect(store.isSynced)\n}",
+  "func testSyncs() async throws {\n  store.startSync()\n  try await Task.sleep(nanoseconds: 1_000_000_000)\n  XCTAssertTrue(store.isSynced)\n}",
+]
+good = [
+  "@Test func syncs() async throws {\n  try await store.sync()\n  #expect(store.isSynced)\n}",
+  "@Test func notifies() async {\n  await confirmation { synced in\n    store.onSync = { synced() }\n    await store.sync()\n  }\n}",
+  "@Test func retries() async {\n  let clock = TestClock()\n  let retry = Task { await store.retry(clock: clock) }\n  await clock.advance(by: .seconds(5))\n  await retry.value\n}",
+]
