@@ -1,0 +1,22 @@
+message = "Don't hop to the main queue: make the code that touches the UI @MainActor and call it, or await it from async code; work that must run after the current UI update goes in a Task { @MainActor in }. DispatchQueue.main.async hides the isolation from the compiler and drops the errors and cancellation a Task carries."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '\bDispatchQueue\.main(\s*\.\s*(async|sync)\b|\s*[^.\s\w])|\bOperationQueue\.main\b|\bRunLoop\.main\.perform\b|\bperformSelector\s*\(\s*onMainThread\b'
+
+[[example]]
+lang = "swift"
+bad = [
+  "DispatchQueue.main.async { self.tableView.reloadData() }",
+  "OperationQueue.main.addOperation { render() }",
+  "RunLoop.main.perform { layout() }",
+  "output.setDelegate(self, queue: DispatchQueue.main)",
+  "DispatchQueue.main\n  .async { render() }",
+  "performSelector(onMainThread: #selector(reload), with: nil, waitUntilDone: false)",
+]
+good = [
+  "@MainActor func reload() { tableView.reloadData() }",
+  "Task { @MainActor in scrollToBottom() }",
+  "let queue = DispatchQueue(label: \"capture\")",
+  "DispatchQueue.main.asyncAfter(deadline: .now() + 1) { hide() }",
+]

@@ -17,7 +17,7 @@ bad = [
 ]
 good = [
   "actor Cache { var items: [String] = [] }",
-  "final class Cache: Sendable { let items: Mutex<[String]> }",
+  "struct Snapshot: Sendable { let items: [String] }",
   "let value = await withCheckedContinuation { continuation in start(continuation) }",
   "Task { await work() }",
   "Task { @concurrent in await work() }",

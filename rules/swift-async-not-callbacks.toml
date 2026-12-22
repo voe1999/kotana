@@ -1,0 +1,19 @@
+message = "Return a result from an async function instead of passing it to a completion handler: callers await it, errors are thrown, and cancellation reaches the work. A stream of events is an AsyncSequence. A framework protocol requirement that has only a callback form needs the person's approval and a kotana-allow naming the protocol."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '\b(completion|completionHandler|completionBlock|callback|reply)\s*:\s*(@\w+\s+)*@escaping\b|@escaping\s*(@\w+\s+)*\(\s*Result\s*<'
+
+[[example]]
+lang = "swift"
+bad = [
+  "func load(id: ID, completion: @escaping (Result<Item, Error>) -> Void) {}",
+  "func fetch(_ url: URL, callback: @escaping @Sendable (Data?, Error?) -> Void) {}",
+  "func save(then done: @escaping (Result<Void, Error>) -> Void) {}",
+]
+good = [
+  "func load(id: ID) async throws -> Item {}",
+  "init(onTap: @escaping () -> Void) {}",
+  "init(handler: @escaping @Sendable (Event) async -> Void) {}",
+  "func events() -> AsyncStream<Event> {}",
+]

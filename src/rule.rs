@@ -8,6 +8,7 @@ use regex::Regex;
 use serde::Deserialize;
 
 use crate::declared_names::NameRole;
+use crate::deployment::Targets;
 use crate::readable_text::{Form, Reading};
 
 #[derive(Deserialize)]
@@ -80,6 +81,7 @@ pub(crate) struct Rule {
     pub built_in: bool,
     pub include: Option<GlobSet>,
     pub exclude: GlobSet,
+    pub deployment_target: Option<Targets>,
     pub examples: Vec<Example>,
     pub check: Check,
 }
@@ -255,6 +257,21 @@ pub(crate) struct ForbidCheck {
     pub modules: ForbiddenModules,
     pub transitive: bool,
     pub conditional_imports: ConditionalImports,
+}
+
+impl Check {
+    pub(crate) fn reads_each_file(&self) -> bool {
+        matches!(
+            self,
+            Check::Names(_)
+                | Check::Comments(_)
+                | Check::Docs(_)
+                | Check::Pattern(_)
+                | Check::Required(_)
+                | Check::Terms(_)
+                | Check::Exists(_)
+        )
+    }
 }
 
 impl Rule {

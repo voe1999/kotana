@@ -1,5 +1,6 @@
-message = "Model state with @Observable (iOS 17, macOS 14), not ObservableObject: views hold it in @State, pass it plainly or through @Bindable and @Environment, and code that needs a stream of changes reads Observations. A target below iOS 17 or macOS 14 leaves this rule out."
+message = "Model state with @Observable, not ObservableObject: views hold it in @State, pass it plainly or through @Bindable and @Environment, and code that needs a stream of changes reads Observations or an async sequence."
 include = ["**/*.swift"]
+deployment_target = { iOS = "17.0", macOS = "14.0", tvOS = "17.0", watchOS = "10.0", visionOS = "1.0", macCatalyst = "17.0" }
 
 [pattern]
 regex = '\bObservableObject\b|@Published\b|@StateObject\b|@ObservedObject\b|@EnvironmentObject\b'

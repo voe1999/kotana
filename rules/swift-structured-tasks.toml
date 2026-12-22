@@ -1,0 +1,28 @@
+message = "Keep tasks structured. Start view work with .task {}, which is cancelled with the view, not a Task in onAppear. Run work for each element in a task group, not a Task per loop pass. Copy what a Task started in deinit needs into its capture list instead of capturing self, which the deinit is destroying. Make a stream with AsyncStream.makeStream(of:) instead of carrying the continuation out of its closure. Leave task priority unset."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '\.onAppear\s*(\(\s*perform:\s*)?\{\s*Task(\.detached)?\s*(\([^)]*\))?\s*\{|\b(for|while)\b[^{\n]*\{\s*Task(\.detached)?\s*(\([^)]*\))?\s*\{|\.forEach\s*\{\s*(\w+\s+in\s*)?Task(\.detached)?\s*(\([^)]*\))?\s*\{|\bdeinit\s*\{[^}]*?\bTask(\.detached)?\s*(\([^)]*\))?\s*\{[^}]*\bself\b|\bAsync(Throwing)?Stream(<[^>{]*>)?\s*(\((?:[^(){}]|\([^(){}]*\))*\))?\s*\{\s*(\$0|\w+\s+in)?\s*(self\.)?\w+\s*=\s*(\$0|\w+)\s*\}|\b(Task(\.immediate)?|addTask(UnlessCancelled)?)\s*\(\s*(name\s*:[^,)]*,\s*)?priority\s*:'
+
+[[example]]
+lang = "swift"
+bad = [
+  "var body: some View {\n  List(items) { Row($0) }\n    .onAppear {\n      Task { await model.load() }\n    }\n}",
+  "for feed in feeds {\n  Task { await feed.refresh() }\n}",
+  "feeds.forEach { feed in\n  Task { await feed.refresh() }\n}",
+  "deinit {\n  Task { await self.store.close() }\n}",
+  "init() {\n  stream = AsyncStream { continuation = $0 }\n}",
+  "let events = AsyncStream<Event>(bufferingPolicy: .bufferingNewest(1)) { continuation in\n  self.continuation = continuation\n}",
+  "Task(priority: .high) { await sync() }",
+  "group.addTask(priority: .background) { await index() }",
+]
+good = [
+  "var body: some View {\n  List(items) { Row($0) }\n    .task { await model.load() }\n}",
+  "await withTaskGroup(of: Void.self) { group in\n  for feed in feeds {\n    group.addTask { await feed.refresh() }\n  }\n}",
+  "deinit {\n  Task { [store] in await store.close() }\n}",
+  "let (stream, continuation) = AsyncStream.makeStream(of: Event.self, bufferingPolicy: .bufferingNewest(1))",
+  "let ticks = AsyncStream<Int> { continuation in\n  for tick in 0..<3 { continuation.yield(tick) }\n  continuation.finish()\n}",
+  "Button(\"Save\") { Task { await model.save() } }",
+  "while !Task.isCancelled {\n  try await clock.sleep(for: .seconds(1))\n  tick()\n}",
+  "tasks[id] = Task { await load(id) }",
+]

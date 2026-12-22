@@ -1,0 +1,14 @@
+message = "State isolation in the types, not by asking which thread runs: mark main-actor code @MainActor and let the compiler prove it. Where a run-time check is still needed, call MainActor.preconditionIsolated() or assertIsolated()."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '\bThread\.(isMainThread|current|main)\b|\bdispatchPrecondition\s*\(|\bpthread_main_np\s*\('
+
+[[example]]
+lang = "swift"
+bad = [
+  "if Thread.isMainThread { update() }",
+  "dispatchPrecondition(condition: .onQueue(.main))",
+  "let name = Thread.current.name",
+]
+good = ["@MainActor func update() {}", "MainActor.preconditionIsolated()", "MainActor.assertIsolated()"]

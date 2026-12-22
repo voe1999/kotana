@@ -24,7 +24,7 @@ good = [
   "try await withThrowingTaskGroup(of: Void.self) { group in group.addTask { try await upload() } }",
   "try await Task.sleep(for: .milliseconds(500))",
   "try await clock.sleep(for: .seconds(1))",
-  "DispatchQueue.main.async { self.layoutIfNeeded() }",
+  "queue.async { process(frame) }",
   "let queue = DispatchQueue(label: \"capture\")",
   "@concurrent func render() async -> Image { draw() }",
   "func sleep(for duration: Duration) async throws {}",

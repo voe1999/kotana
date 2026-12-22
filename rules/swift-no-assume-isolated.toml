@@ -1,0 +1,18 @@
+message = "Don't assert isolation at run time with assumeIsolated, which traps when wrong: state it in the types. Conform with an isolated conformance (extension Editor: @MainActor Delegate), give cleanup an isolated deinit, mark the callback @MainActor, read notifications as an async sequence, and repeat work in a Task."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '\.assumeIsolated\b'
+
+[[example]]
+lang = "swift"
+bad = [
+  "nonisolated func didFinish() { MainActor.assumeIsolated { spinner.stop() } }",
+  "timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { self.tick() } }",
+  "func flush() { cacheActor.assumeIsolated { $0.flush() } }",
+]
+good = [
+  "extension Editor: @MainActor LoaderDelegate { func didFinish() { spinner.stop() } }",
+  "isolated deinit { spinner.stop() }",
+  "MainActor.preconditionIsolated()",
+]

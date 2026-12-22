@@ -1,0 +1,20 @@
+message = "Treat Swift warnings as errors, so the compiler's concurrency warnings, such as a throwing Task whose error nobody reads, fail the build: SWIFT_TREAT_WARNINGS_AS_ERRORS = YES in the Xcode project's build settings, even where an .xcconfig sets it too, and .treatAllWarnings(as: .error) in each target's swiftSettings (swift-tools-version 6.2)."
+include = ["**/*.pbxproj", "**/project.yml", "**/Project.swift", "**/Package.swift", "**/Package@swift-*.swift"]
+
+[required]
+regex = '\bSWIFT_TREAT_WARNINGS_AS_ERRORS"?\s*[=:]\s*"?YES\b|\.treatAllWarnings\s*\(\s*as\s*:\s*\.error\s*\)|"-warnings-as-errors"'
+
+[[example]]
+path = "App.xcodeproj/project.pbxproj"
+bad = ["\t\t\t\tSWIFT_VERSION = 6.0;"]
+good = ["\t\t\t\tSWIFT_TREAT_WARNINGS_AS_ERRORS = YES;\n\t\t\t\tSWIFT_VERSION = 6.0;"]
+
+[[example]]
+path = "project.yml"
+bad = ["settings:\n  base:\n    SWIFT_VERSION: \"6.0\""]
+good = ["settings:\n  base:\n    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES"]
+
+[[example]]
+path = "Package.swift"
+bad = ["// swift-tools-version: 6.2\nimport PackageDescription\nlet package = Package(name: \"A\", targets: [.target(name: \"A\")])"]
+good = ["// swift-tools-version: 6.2\nimport PackageDescription\nlet package = Package(name: \"A\", targets: [.target(name: \"A\", swiftSettings: [.treatAllWarnings(as: .error)])])"]

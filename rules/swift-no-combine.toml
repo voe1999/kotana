@@ -1,0 +1,23 @@
+message = "Don't use Combine: model state with @Observable, read changes with Observations or an async sequence, and send values through an AsyncStream made by AsyncStream.makeStream(of:). Combine subscriptions run outside Swift's concurrency checking."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '\bimport\s+Combine\b|\bAnyCancellable\b|\b(Passthrough|CurrentValue)Subject\b|\bAnyPublisher\b|\.sink\s*(\{|\(\s*receive(Value|Completion)\s*:)|\.assign\s*\(\s*to\s*:|\.onReceive\s*\('
+
+[[example]]
+lang = "swift"
+bad = [
+  "import Combine",
+  "private var cancellables = Set<AnyCancellable>()",
+  "let changes = PassthroughSubject<Event, Never>()",
+  "func values() -> AnyPublisher<Int, Never> {}",
+  "model.$query.removeDuplicates().sink { search($0) }",
+  "publisher.sink(receiveCompletion: { _ in }, receiveValue: { show($0) })",
+  "Text(time).onReceive(ticks) { now = $0 }",
+]
+good = [
+  "let (events, continuation) = AsyncStream.makeStream(of: Event.self)",
+  "for await query in Observations({ model.query }) { await search(query) }",
+  "import Observation",
+  "if try steps.sink(tr, list: list) { return }",
+]

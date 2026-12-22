@@ -77,7 +77,7 @@ fn every_built_in_and_template_rule_proves_itself() {
         .write("Sources/App/App.swift", "let x = 1\n")
         .write(
             "Package.swift",
-            "// swift-tools-version: 6.2\nimport PackageDescription\n\nlet package = Package(name: \"App\")\n",
+            "// swift-tools-version: 6.2\nimport PackageDescription\n\nlet package = Package(name: \"App\", targets: [.target(name: \"App\", swiftSettings: [.treatAllWarnings(as: .error)])])\n",
         )
         .write(
             "Tests/AppTests/AppTests.swift",

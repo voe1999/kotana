@@ -1,0 +1,16 @@
+message = "Express isolation statically, not with MainActor.run: mark the function or type that touches main-actor state @MainActor and await it, and mark a test that reads main-actor state @MainActor."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '\bMainActor\.run\b'
+
+[[example]]
+lang = "swift"
+bad = [
+  "let image = await render()\nawait MainActor.run { imageView.image = image }",
+  "@Test func shows() async { let title = await MainActor.run { model.title }; #expect(title == \"A\") }",
+]
+good = [
+  "@MainActor func show(_ image: Image) { imageView.image = image }\nlet image = await render()\nawait show(image)",
+  "@Test @MainActor func shows() { #expect(model.title == \"A\") }",
+]

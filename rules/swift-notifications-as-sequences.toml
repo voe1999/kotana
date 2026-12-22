@@ -1,0 +1,17 @@
+message = "Read notifications as an async sequence in a task that owns their lifetime: for await _ in NotificationCenter.default.notifications(named:) inside .task {} or a stored Task that is cancelled, or a NotificationCenter.MainActorMessage or AsyncMessage. An observer block or selector runs on whichever thread posts, and must be removed by hand."
+include = ["**/*.swift"]
+deployment_target = { iOS = "15.0", macOS = "12.0", tvOS = "15.0", watchOS = "8.0", visionOS = "1.0", macCatalyst = "15.0" }
+
+[pattern]
+regex = '\.addObserver\s*\(\s*forName\s*:|\.addObserver\s*\(\s*[\w.]+\s*,\s*selector\s*:'
+
+[[example]]
+lang = "swift"
+bad = [
+  "NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in self.refresh() }",
+  "NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: .NSCalendarDayChanged, object: nil)",
+]
+good = [
+  ".task {\n  for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification) {\n    refresh()\n  }\n}",
+  "player.addObserver(self, forKeyPath: \"rate\", options: .new, context: nil)",
+]

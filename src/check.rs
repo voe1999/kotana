@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
 
+use crate::deployment::{DeploymentTargets, meets};
 use crate::file_checks::{allowed_names_present, check_paths, check_source};
 use crate::finding::{AllowDirectives, AllowState, Finding};
 use crate::layers::check_dependencies;
@@ -95,7 +96,11 @@ pub(crate) fn run_check(project: &Project, rules: &[Rule], scope: &Scope) -> Res
         }
     };
 
-    let source_rules: Vec<&Rule> = rules.iter().filter(|rule| reads_each_file(&rule.check)).collect();
+    let source_rules: Vec<&Rule> = rules.iter().filter(|rule| rule.check.reads_each_file()).collect();
+    let deployments = source_rules
+        .iter()
+        .any(|rule| rule.deployment_target.is_some())
+        .then(|| DeploymentTargets::read(project, &all_paths));
     let existing: Vec<String> = if rules.iter().any(|rule| matches!(rule.check, Check::Exists(_))) {
         project.relative_paths()
     } else {
@@ -106,7 +111,7 @@ pub(crate) fn run_check(project: &Project, rules: &[Rule], scope: &Scope) -> Res
         files_seen,
         allowed_names_seen,
         loaded,
-    } = check_each_file(project, &source_rules, &paths, &directives, &existing);
+    } = check_each_file(project, &source_rules, &paths, &directives, &existing, &deployments);
     for rule in rules {
         let in_scope = |finding: &Finding| match scope {
             Scope::Everything => true,
@@ -156,17 +161,13 @@ pub(crate) fn run_check(project: &Project, rules: &[Rule], scope: &Scope) -> Res
     })
 }
 
-fn reads_each_file(check: &Check) -> bool {
-    matches!(
-        check,
-        Check::Names(_)
-            | Check::Comments(_)
-            | Check::Docs(_)
-            | Check::Pattern(_)
-            | Check::Required(_)
-            | Check::Terms(_)
-            | Check::Exists(_)
-    )
+fn deployed_at_least(rule: &Rule, deployments: Option<&DeploymentTargets>, path: &str) -> bool {
+    let Some(minimums) = &rule.deployment_target else {
+        return true;
+    };
+    deployments
+        .and_then(|deployments| deployments.of(path))
+        .is_some_and(|declared| meets(declared, minimums))
 }
 
 struct FilePass<'rules> {
@@ -182,6 +183,7 @@ fn check_each_file<'rules>(
     paths: &[String],
     directives: &AllowDirectives,
     existing: &[String],
+    deployments: &Option<DeploymentTargets>,
 ) -> FilePass<'rules> {
     let mut pass = FilePass {
         findings: Vec::new(),
@@ -190,7 +192,12 @@ fn check_each_file<'rules>(
         loaded: BTreeMap::new(),
     };
     for path in paths {
-        let governing: Vec<&'rules Rule> = source_rules.iter().copied().filter(|rule| rule.governs(path)).collect();
+        let governing: Vec<&'rules Rule> = source_rules
+            .iter()
+            .copied()
+            .filter(|rule| rule.governs(path))
+            .filter(|rule| deployed_at_least(rule, deployments.as_ref(), path))
+            .collect();
         if governing.is_empty() {
             continue;
         }

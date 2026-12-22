@@ -1,3 +1,10 @@
+use std::path::Path;
+
+use anyhow::{Context, Result, bail};
+
+use crate::rule::Rule;
+use crate::rule_file::{load_rules, parse_rule};
+
 pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
     (
         "no-blanket-suppressions",
@@ -19,16 +26,42 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
         include_str!("../rules/swift-actors-not-locks.toml"),
     ),
     (
+        "swift-async-not-callbacks",
+        include_str!("../rules/swift-async-not-callbacks.toml"),
+    ),
+    (
         "swift-checked-concurrency",
         include_str!("../rules/swift-checked-concurrency.toml"),
+    ),
+    (
+        "swift-isolation-not-threads",
+        include_str!("../rules/swift-isolation-not-threads.toml"),
+    ),
+    (
+        "swift-no-assume-isolated",
+        include_str!("../rules/swift-no-assume-isolated.toml"),
     ),
     (
         "swift-no-blocking-waits",
         include_str!("../rules/swift-no-blocking-waits.toml"),
     ),
+    ("swift-no-combine", include_str!("../rules/swift-no-combine.toml")),
+    ("swift-no-main-queue", include_str!("../rules/swift-no-main-queue.toml")),
+    (
+        "swift-no-mainactor-run",
+        include_str!("../rules/swift-no-mainactor-run.toml"),
+    ),
+    (
+        "swift-notifications-as-sequences",
+        include_str!("../rules/swift-notifications-as-sequences.toml"),
+    ),
     (
         "swift-observable-not-observableobject",
         include_str!("../rules/swift-observable-not-observableobject.toml"),
+    ),
+    (
+        "swift-structured-tasks",
+        include_str!("../rules/swift-structured-tasks.toml"),
     ),
     (
         "swift-task-sleep-for",
@@ -40,8 +73,16 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
         include_str!("../rules/swift-tests-no-sleep.toml"),
     ),
     (
+        "swift-timers-as-tasks",
+        include_str!("../rules/swift-timers-as-tasks.toml"),
+    ),
+    (
         "swift-type-shadows-module",
         include_str!("../rules/swift-type-shadows-module.toml"),
+    ),
+    (
+        "swift-warnings-are-errors",
+        include_str!("../rules/swift-warnings-are-errors.toml"),
     ),
     (
         "tests-name-the-error",
@@ -53,3 +94,31 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
     ),
     ("ts-tests-assert", include_str!("../rules/ts-tests-assert.toml")),
 ];
+
+pub(crate) fn built_in_rules() -> Result<Vec<Rule>> {
+    BUILTIN_RULES
+        .iter()
+        .map(|(id, text)| {
+            let source_path = format!("built in: {id}");
+            let mut rule = parse_rule(id, &source_path, text).with_context(|| source_path.clone())?;
+            rule.built_in = true;
+            Ok(rule)
+        })
+        .collect()
+}
+
+pub(crate) fn project_and_built_in_rules(directory: &Path, relative_directory: &str) -> Result<Vec<Rule>> {
+    let own = load_rules(directory, relative_directory)?;
+    if let Some(copy) = own
+        .iter()
+        .find(|rule| BUILTIN_RULES.iter().any(|(id, _)| *id == rule.id))
+    {
+        bail!(
+            "{} has the name of a rule built into kotana, which always applies; delete the file, or give a rule of your own another name",
+            copy.source_path
+        );
+    }
+    let mut rules = built_in_rules()?;
+    rules.extend(own);
+    Ok(rules)
+}

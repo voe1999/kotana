@@ -9,6 +9,7 @@ mod check;
 mod comments;
 mod declared_names;
 mod dependency_graph;
+mod deployment;
 mod doc_comments;
 mod file_checks;
 mod finding;
@@ -42,9 +43,9 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 
+use builtin_rules::project_and_built_in_rules;
 use check::{Scope, run_check};
 use finding::AllowDirectives;
-use rule_file::project_and_built_in_rules;
 use signals::SignalLimits;
 use source::{Project, SourceFile, SyntaxNode};
 

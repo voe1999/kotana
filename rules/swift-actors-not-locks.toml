@@ -1,8 +1,8 @@
-message = "Shared mutable state lives in an actor, not behind a lock. Where an API must stay synchronous, such as a synchronous protocol requirement or a C callback, use Mutex from Synchronization (iOS 18, macOS 15) in a let and touch it only through withLock; a type that needs it on an older OS gets a kotana-allow naming that OS."
+message = "Shared mutable state lives in an actor, not behind a lock or a Mutex: make the API async and let the actor serialize access. A synchronous requirement that cannot change, such as a C callback, needs the person's approval and a kotana-allow with the reason."
 include = ["**/*.swift"]
 
 [pattern]
-regex = '\bNS(Recursive)?Lock\b|\bos_unfair_lock\w*|\bpthread_(mutex|rwlock)\w*|\bOSAllocatedUnfairLock\b|\bobjc_sync_(enter|exit)\b'
+regex = '\bNS(Recursive)?Lock\b|\bos_unfair_lock\w*|\bpthread_(mutex|rwlock)\w*|\bOSAllocatedUnfairLock\b|\bobjc_sync_(enter|exit)\b|\bMutex\s*(<|\()'
 
 [[example]]
 lang = "swift"
@@ -13,8 +13,10 @@ bad = [
   "let state = OSAllocatedUnfairLock(initialState: 0)",
   "pthread_mutex_lock(&mutex)",
   "objc_sync_enter(self)",
+  "final class Registry: Sendable { private let names = Mutex<[String]>([]) }",
+  "let count = Mutex(0)",
 ]
 good = [
   "actor Counter { private var value = 0; func increment() -> Int { value += 1; return value } }",
-  "final class Registry: Sendable { private let names = Mutex<[String]>([]) }",
+  "actor Registry { private var names: [String] = [] }",
 ]

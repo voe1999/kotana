@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -9,8 +9,8 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use regex::Regex;
 use serde::Deserialize;
 
-use crate::builtin_rules::BUILTIN_RULES;
 use crate::declared_names::{ALL_NAME_ROLES, NameRole, words_of};
+use crate::deployment::compile_minimums;
 use crate::doc_comments::DOCUMENTED_ROLES;
 use crate::rule::{
     Check, CommentReading, CommentsCheck, DocsCheck, Example, FilesCheck, ItemMatcher, MacroCalls, ModuleName,
@@ -48,6 +48,7 @@ struct RuleFile {
     include: Vec<String>,
     #[serde(default, deserialize_with = "one_or_many")]
     exclude: Vec<String>,
+    deployment_target: Option<BTreeMap<String, String>>,
     #[serde(default)]
     example: Vec<ExampleFile>,
     names: Option<NamesFile>,
@@ -153,34 +154,6 @@ pub(crate) fn load_rules(directory: &Path, relative_directory: &str) -> Result<V
         .collect()
 }
 
-pub(crate) fn built_in_rules() -> Result<Vec<Rule>> {
-    BUILTIN_RULES
-        .iter()
-        .map(|(id, text)| {
-            let source_path = format!("built in: {id}");
-            let mut rule = parse_rule(id, &source_path, text).with_context(|| source_path.clone())?;
-            rule.built_in = true;
-            Ok(rule)
-        })
-        .collect()
-}
-
-pub(crate) fn project_and_built_in_rules(directory: &Path, relative_directory: &str) -> Result<Vec<Rule>> {
-    let own = load_rules(directory, relative_directory)?;
-    if let Some(copy) = own
-        .iter()
-        .find(|rule| BUILTIN_RULES.iter().any(|(id, _)| *id == rule.id))
-    {
-        bail!(
-            "{} has the name of a rule built into kotana, which always applies; delete the file, or give a rule of your own another name",
-            copy.source_path
-        );
-    }
-    let mut rules = built_in_rules()?;
-    rules.extend(own);
-    Ok(rules)
-}
-
 pub(crate) fn parse_rule(id: &str, source_path: &str, text: &str) -> Result<Rule> {
     let file: RuleFile = toml::from_str(text)?;
     let checks = [
@@ -253,6 +226,10 @@ pub(crate) fn parse_rule(id: &str, source_path: &str, text: &str) -> Result<Rule
         unreachable!("exactly one check is present")
     };
     let examples = compile_examples(file.example, &check)?;
+    let deployment_target = file.deployment_target.as_ref().map(compile_minimums).transpose()?;
+    if deployment_target.is_some() && !check.reads_each_file() {
+        bail!("`deployment_target` works only with a check that reads each file on its own");
+    }
     Ok(Rule {
         id: id.to_string(),
         message: file.message,
@@ -264,6 +241,7 @@ pub(crate) fn parse_rule(id: &str, source_path: &str, text: &str) -> Result<Rule
             Some(compile_globs(&file.include)?)
         },
         exclude: compile_globs(&file.exclude)?,
+        deployment_target,
         examples,
         check,
     })

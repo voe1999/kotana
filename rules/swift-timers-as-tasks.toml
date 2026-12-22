@@ -1,0 +1,21 @@
+message = "Repeat or delay work in a Task, not a Timer, a DispatchSource timer or asyncAfter: loop on try await clock.sleep(for:) with an injected clock, store the Task and cancel it when its owner goes away, or use .task {} in a view, which cancels itself; a view that redraws on a schedule uses TimelineView. A timer that must fire during scroll tracking needs the person's approval and a kotana-allow with the reason."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '\bTimer\.(scheduledTimer|publish)\b|\bTimer\s*\(\s*(timeInterval|fire|fireAt)\s*:|\bDispatchSource\.makeTimerSource\b|\.asyncAfter\s*\(|\bperform\s*\(\s*#selector[^\n]*\bafterDelay\s*:'
+
+[[example]]
+lang = "swift"
+bad = [
+  "timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in self.tick() }",
+  "let timer = Timer(timeInterval: 1, repeats: true) { _ in tick() }",
+  "Timer.publish(every: 1, on: .main, in: .common).autoconnect()",
+  "queue.asyncAfter(deadline: .now() + 0.3) { hide() }",
+  "let source = DispatchSource.makeTimerSource(queue: queue)",
+  "perform(#selector(hide), with: nil, afterDelay: 0.3)",
+]
+good = [
+  "ticking = Task {\n  while !Task.isCancelled {\n    try await clock.sleep(for: .seconds(1))\n    tick()\n  }\n}",
+  "NSEvent.startPeriodicEvents(afterDelay: 0.1, withPeriod: 0.05)",
+  "TimelineView(.periodic(from: .now, by: 1)) { context in Text(context.date, style: .time) }",
+]
