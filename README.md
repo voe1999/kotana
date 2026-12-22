@@ -9,16 +9,16 @@ kotana covers what native linters cannot express: vague names, comments, single-
 Each release has prebuilt binaries for Linux (x86_64 and arm64, static) and macOS (Apple silicon):
 
 ```sh
-curl -fsSL https://github.com/voe1999/kotana/releases/download/v0.3.2/kotana-aarch64-apple-darwin.tar.gz | tar -xz -C ~/.local/bin kotana
+curl -fsSL https://github.com/voe1999/kotana/releases/download/v1.0.0/kotana-aarch64-apple-darwin.tar.gz | tar -xz -C ~/.local/bin kotana
 ```
 
 The archives are `kotana-<target>.tar.gz` with a `.sha256` next to each, for the targets `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl` and `aarch64-apple-darwin`. Anywhere else, build it:
 
 ```sh
-cargo install --git https://github.com/voe1999/kotana --tag v0.3.2 --locked
+cargo install --git https://github.com/voe1999/kotana --tag v1.0.0 --locked
 ```
 
-Releases follow semantic versioning, and each one's notes are on the GitHub release. Before 1.0, a change that can break an existing rule file or command, or a built-in rule that finds more, bumps the minor version; anything else bumps the patch.
+Releases follow semantic versioning, and each one's notes are on the GitHub release. A change that can break an existing rule file or command bumps the major version, a new or stricter built-in rule bumps the minor version, and anything else bumps the patch.
 
 ## Adopt it in a repository
 
@@ -448,11 +448,11 @@ Install a pinned release and run the check. In GitHub Actions:
 
 ```yaml
 - name: Install kotana
-  run: curl -fsSL https://github.com/voe1999/kotana/releases/download/v0.3.2/kotana-x86_64-unknown-linux-musl.tar.gz | sudo tar -xz -C /usr/local/bin kotana
+  run: curl -fsSL https://github.com/voe1999/kotana/releases/download/v1.0.0/kotana-x86_64-unknown-linux-musl.tar.gz | sudo tar -xz -C /usr/local/bin kotana
 - run: kotana check
 ```
 
-Pin the version, so a new release cannot change what CI enforces; a new version's built-in rules can find more, so fix those findings in the change that upgrades it. `kotana check` exits 1 on findings and 2 on a broken rule. It also fails when `.kotana/baseline.json`, from a version before 0.4, is still in the repository. `kotana map --since` needs the base revision in the clone, so check out with `fetch-depth: 0` to use it.
+Pin the version, so a new release cannot change what CI enforces; a new version's built-in rules can find more, so fix those findings in the change that upgrades it. `kotana check` exits 1 on findings and 2 on a broken rule. It also fails when `.kotana/baseline.json`, from a version before 1.0, is still in the repository. `kotana map --since` needs the base revision in the clone, so check out with `fetch-depth: 0` to use it.
 
 ## Hooks
 
