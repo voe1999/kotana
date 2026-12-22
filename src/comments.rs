@@ -8,7 +8,7 @@ pub(crate) struct Comment {
     pub bytes: Range<usize>,
 }
 
-pub(crate) const COMMENT_KINDS: &[&str] = &["line_comment", "block_comment", "comment", "multiline_comment"];
+pub(crate) use crate::source::COMMENT_KINDS;
 
 pub(crate) fn comments(tree: &SyntaxTree) -> Vec<Comment> {
     tree.root()

@@ -226,7 +226,7 @@ fn list_rules(project: &Project) -> Result<ExitCode> {
     let mut allow_counts: BTreeMap<String, usize> = BTreeMap::new();
     for path in project.relative_paths() {
         if let Some(file) = project.read(&path) {
-            for (rule, count) in directives.count(&file.text) {
+            for (rule, count) in directives.count(&file) {
                 *allow_counts.entry(rule).or_insert(0) += count;
             }
         }
@@ -291,7 +291,7 @@ fn list_allows(project: &Project) -> Result<ExitCode> {
         let Some(file) = project.read(&path) else {
             continue;
         };
-        for (line, rule, reason) in directives.listed(&file.text) {
+        for (line, rule, reason) in directives.listed(&file) {
             total += 1;
             say!("{path}:{line}: [{rule}] {reason}");
         }

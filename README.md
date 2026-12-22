@@ -215,7 +215,7 @@ A `syntax` pattern for `ts` also matches `.tsx` files. A `regex` skips matches i
 
 ### `[required]`
 
-The opposite of `[pattern]`, with the same keys: every included file must match at least once, or the whole file fails. Use it for a property every file in a place must have.
+The opposite of `[pattern]`, with the same keys: every included file must match at least once, or the whole file fails. Use it for a property every file in a place must have. In code, a match that starts inside the text of a string literal does not count, so a test whose only `assert_eq!` is in a fixture string still fails; write the quotes into the regex, as in `'"use strict"'`, to require a string itself. A `[pattern]` still matches inside strings, so a ban cannot be dodged by quoting.
 
 ```toml
 message = "Platform-neutral Swift belongs in Shared/, not AppMac/."
@@ -443,6 +443,10 @@ Allow a line only when the person who owns the code says the rule is wrong for i
 /// Called back by the platform.
 pub struct CallbackHandler;
 ```
+
+A finding about a whole file, such as a file name in `[names]`, a path in `[files]`, a file that lacks a `[required]` match or one over a `[signals]` limit, is allowed by a comment on the file's line 1.
+
+In Rust, Swift, TypeScript and JavaScript, kotana reads an allow only from a comment, never from a string. In other files, such as TOML, YAML or Markdown, it reads one from any text on the line, so write it in the file's own comment syntax.
 
 The reason is required; an allow without one still fails. `kotana allows` lists every allow in the repository with its reason, as the record of each exception a person made, and `kotana rules` counts them for each rule. Review that list as the code changes, and delete an allow whose reason no longer holds.
 

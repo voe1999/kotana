@@ -277,23 +277,21 @@ fn settle(
     let mut findings = Vec::new();
     let mut allowed = 0;
     for mut finding in raw {
-        if finding.line > 0 {
-            if !loaded.contains_key(&finding.path)
-                && let Some(file) = project.read(&finding.path)
-            {
-                loaded.insert(finding.path.clone(), file);
-            }
-            if let Some(file) = loaded.get(&finding.path) {
-                match directives.state(&finding.rule, file, finding.line) {
-                    AllowState::Allowed => {
-                        allowed += 1;
-                        continue;
-                    }
-                    AllowState::MissingReason => finding
-                        .message
-                        .push_str(" (kotana-allow needs a reason after the rule id)"),
-                    AllowState::NotAllowed => {}
+        if !loaded.contains_key(&finding.path)
+            && let Some(file) = project.read(&finding.path)
+        {
+            loaded.insert(finding.path.clone(), file);
+        }
+        if let Some(file) = loaded.get(&finding.path) {
+            match directives.state(&finding.rule, file, finding.line) {
+                AllowState::Allowed => {
+                    allowed += 1;
+                    continue;
                 }
+                AllowState::MissingReason => finding
+                    .message
+                    .push_str(" (kotana-allow needs a reason after the rule id)"),
+                AllowState::NotAllowed => {}
             }
         }
         findings.push(finding);

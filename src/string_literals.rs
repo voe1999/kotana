@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use ast_grep_language::SupportLang;
 
@@ -10,6 +11,23 @@ const LITERAL_MIN_FILES: usize = 3;
 pub(crate) struct StringLiteral {
     pub text: String,
     pub line: usize,
+}
+
+const STRING_TEXT_KINDS: &[&str] = &[
+    "string_content",
+    "string_fragment",
+    "line_str_text",
+    "multi_line_str_text",
+    "raw_str_part",
+    "raw_str_end_part",
+];
+
+pub(crate) fn string_texts(tree: &SyntaxTree) -> Vec<Range<usize>> {
+    tree.root()
+        .dfs()
+        .filter(|node| STRING_TEXT_KINDS.contains(&node.kind().as_ref()))
+        .map(|node| node.range())
+        .collect()
 }
 
 pub(crate) fn string_literals(path: &str, tree: &SyntaxTree, language: SupportLang) -> Vec<StringLiteral> {

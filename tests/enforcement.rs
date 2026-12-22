@@ -137,3 +137,69 @@ fn a_path_marked_vendored_or_generated_in_gitattributes_is_not_checked_and_is_li
         allows.stderr
     );
 }
+
+#[test]
+fn an_allow_on_line_one_covers_a_finding_about_the_files_path() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "registry",
+            "message = \"Keep the registry setting.\"\ninclude = [\"**/*.npmrc\"]\n[required]\nregex = 'registry='\n[[example]]\npath = \"a.npmrc\"\nbad = \"save-exact=true\"\ngood = \"registry=x\"\n",
+        )
+        .write(
+            "tests/misc_parsing.rs",
+            "// kotana-allow: no-vague-names mirrors the upstream test file's name\n#[test]\nfn parses_lists() {\n    assert!(true);\n}\n",
+        )
+        .write("tests/misc_lists.rs", "#[test]\nfn parses_lists() {\n    assert!(true);\n}\n")
+        .write("web/.npmrc", "# kotana-allow: registry this package installs from the default registry\nsave-exact=true\n")
+        .write("app/.npmrc", "save-exact=true\n");
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1, "{}{}", outcome.stdout, outcome.stderr);
+    let paths = |rule: &str| -> Vec<String> {
+        outcome
+            .findings_of(rule)
+            .iter()
+            .map(|line| line.split(':').next().unwrap_or(line).to_string())
+            .collect()
+    };
+    assert_eq!(paths("no-vague-names"), ["tests/misc_lists.rs"], "{}", outcome.stdout);
+    assert_eq!(paths("registry"), ["app/.npmrc"], "{}", outcome.stdout);
+    assert!(outcome.stderr.contains("2 allowed inline"), "{}", outcome.stderr);
+}
+
+#[test]
+fn an_allow_is_read_only_from_a_comment_in_code() {
+    let fixture = Fixture::new();
+    fixture
+        .write(
+            "src/lib.rs",
+            "pub const NOTE: &str = \"// kotana-allow: no-vague-names inside a string literal\";\npub fn format_helper() {}\npub struct CacheManager; pub const SAME: &str = \"kotana-allow: no-vague-names on the same line\";\n",
+        )
+        .write(
+            "web/notes.ts",
+            "export const note = `\n// kotana-allow: no-vague-names inside a template string\n`;\nexport class NoteManager {}\n",
+        )
+        .write(
+            "src/kept.rs",
+            "pub fn read() {} // kotana-allow: no-vague-names the next line mirrors a platform name\npub struct PlatformManager;\n",
+        );
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1, "{}{}", outcome.stdout, outcome.stderr);
+    assert_eq!(
+        outcome
+            .findings_of("no-vague-names")
+            .iter()
+            .map(|line| line.split(" [").next().unwrap_or(line))
+            .collect::<Vec<_>>(),
+        ["src/lib.rs:2:", "src/lib.rs:3:", "web/notes.ts:4:"],
+        "{}",
+        outcome.stdout
+    );
+    let allows = fixture.kotana(&["allows"]);
+    assert_eq!(
+        allows.stdout.lines().collect::<Vec<_>>(),
+        ["src/kept.rs:1: [no-vague-names] the next line mirrors a platform name"],
+        "{}",
+        allows.stdout
+    );
+}

@@ -12,6 +12,7 @@ use crate::rule::{
     PatternCheck, PatternMatcher, Rule,
 };
 use crate::source::{SourceFile, SyntaxNode, SyntaxTree, line_of};
+use crate::string_literals::string_texts;
 
 pub(crate) fn check_source(
     rule: &Rule,
@@ -240,7 +241,8 @@ fn check_pattern(rule: &Rule, pattern: &PatternCheck, file: &SourceFile, tree: O
 fn check_required(rule: &Rule, pattern: &PatternCheck, file: &SourceFile, tree: Option<&SyntaxTree>) -> Vec<Finding> {
     let rewritten = rewritten_tree(pattern, file);
     let tree = rewritten.as_ref().or(tree);
-    let skipped = comment_ranges(pattern, tree);
+    let mut skipped = comment_ranges(pattern, tree);
+    skipped.extend(tree.map(string_texts).unwrap_or_default());
     let Some(within) = &pattern.within else {
         let root = tree.map(|tree| tree.root());
         if !matching_lines(pattern, file, root.as_ref(), &skipped).is_empty() {

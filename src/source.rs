@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result};
 use ast_grep_core::tree_sitter::{LanguageExt, StrDoc};
@@ -142,12 +143,46 @@ pub(crate) struct SourceFile {
     pub path: String,
     pub language: Option<SupportLang>,
     pub text: String,
+    comments_only: OnceLock<String>,
 }
+
+pub(crate) const COMMENT_KINDS: &[&str] = &["line_comment", "block_comment", "comment", "multiline_comment"];
 
 impl SourceFile {
     pub(crate) fn new(path: String, text: String) -> SourceFile {
         let language = language_of_path(&path);
-        SourceFile { path, language, text }
+        SourceFile {
+            path,
+            language,
+            text,
+            comments_only: OnceLock::new(),
+        }
+    }
+
+    pub(crate) fn comments_only(&self) -> &str {
+        self.comments_only.get_or_init(|| {
+            let Some(tree) = self.parse() else {
+                return self.text.clone();
+            };
+            let mut kept: Vec<u8> = self
+                .text
+                .bytes()
+                .map(|byte| if byte == b'\n' { b'\n' } else { b' ' })
+                .collect();
+            for node in tree
+                .root()
+                .dfs()
+                .filter(|node| COMMENT_KINDS.contains(&node.kind().as_ref()))
+            {
+                let range = node.range();
+                kept[range.clone()].copy_from_slice(&self.text.as_bytes()[range]);
+            }
+            String::from_utf8(kept).unwrap_or_default()
+        })
+    }
+
+    pub(crate) fn comments_only_line(&self, number: usize) -> &str {
+        self.comments_only().lines().nth(number.saturating_sub(1)).unwrap_or("")
     }
 
     pub(crate) fn parse(&self) -> Option<SyntaxTree> {

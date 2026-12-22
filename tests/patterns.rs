@@ -192,19 +192,23 @@ fn a_selector_matches_a_node_that_only_parses_in_context() {
     fixture
         .rule(
             "no-empty-error-arm",
-            r#"
+            concat!(
+                r#"
 message = "Handle the error."
 [pattern]
-# kotana-allow: no-swallowed-errors this rule fixture quotes a swallowed error as data
-syntax = "match $X { Err(_) => {} }"
+"#,
+                // kotana-allow: no-swallowed-errors this rule fixture quotes a swallowed error as data
+                r#"syntax = "match $X { Err(_) => {} }"
 selector = "match_arm"
 lang = "rust"
 [[example]]
 lang = "rust"
-# kotana-allow: no-swallowed-errors this rule fixture quotes a swallowed error as data
-bad = "fn f(r: Result<u8, ()>) { match r { Ok(v) => drop(v), Err(_) => {} } }"
+"#,
+                // kotana-allow: no-swallowed-errors this rule fixture quotes a swallowed error as data
+                r#"bad = "fn f(r: Result<u8, ()>) { match r { Ok(v) => drop(v), Err(_) => {} } }"
 good = "fn f(r: Result<u8, ()>) { match r { Ok(v) => drop(v), Err(e) => panic!(\"{e:?}\") } }"
 "#,
+            ),
         )
         .write(
             "src/lib.rs",
@@ -407,4 +411,56 @@ fn the_swift_6_rule_reads_build_settings_and_allows_a_migrating_xcconfig() {
         outcome.stdout
     );
     assert!(outcome.stderr.contains("1 allowed inline"), "{}", outcome.stderr);
+}
+
+#[test]
+fn a_required_match_inside_a_strings_text_does_not_count() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "strict-mode",
+            "message = \"Run in strict mode.\"\ninclude = [\"**/*.js\"]\n[required]\nregex = '^\"use strict\";'\n[[example]]\nlang = \"js\"\nbad = \"const a = 1;\"\ngood = \"\\\"use strict\\\";\\nconst a = 1;\"\n",
+        )
+        .write(
+            "src/lib.rs",
+            "fn run(_source: &str) {}\n\n#[test]\nfn lints_a_fixture() {\n    let source = \"assert_eq!(1, 2)\";\n    run(source);\n}\n\n#[test]\nfn lints_a_raw_fixture() {\n    run(r#\"assert!(true)\"#);\n}\n\n#[test]\nfn checks_the_fixture() {\n    run(\"x\");\n    assert_eq!(1, 1);\n}\n",
+        )
+        .write(
+            "Tests/AppTests/LintTests.swift",
+            "import Testing\n\n@Test func lintsAFixture() {\n  run(\"#expect(1 == 2)\")\n}\n\n@Test func lintsAMultiLineFixture() {\n  run(\"\"\"\n  #expect(1 == 2)\n  \"\"\")\n}\n",
+        )
+        .write(
+            "web/lint.test.ts",
+            "import { it } from 'vitest';\n\nit('lints a fixture', () => {\n  run(`expect(1).toBe(2)`);\n});\n",
+        )
+        .write("web/strict.js", "\"use strict\";\nconst a = 1;\n")
+        .write("web/loose.js", "const note = '\"use strict\";';\n");
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 1, "{}{}", outcome.stdout, outcome.stderr);
+    let located = |rule: &str| -> Vec<String> {
+        outcome
+            .findings_of(rule)
+            .iter()
+            .map(|line| line.split(" [").next().unwrap_or(line).to_string())
+            .collect()
+    };
+    assert_eq!(
+        located("rust-tests-assert"),
+        ["src/lib.rs:4:", "src/lib.rs:10:"],
+        "{}",
+        outcome.stdout
+    );
+    assert_eq!(
+        located("swift-tests-assert"),
+        ["Tests/AppTests/LintTests.swift:3:", "Tests/AppTests/LintTests.swift:7:"],
+        "{}",
+        outcome.stdout
+    );
+    assert_eq!(
+        located("ts-tests-assert"),
+        ["web/lint.test.ts:3:"],
+        "{}",
+        outcome.stdout
+    );
+    assert_eq!(located("strict-mode"), ["web/loose.js:"], "{}", outcome.stdout);
 }

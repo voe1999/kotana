@@ -71,17 +71,17 @@ impl AllowDirectives {
                 .map(|capture| capture[2].trim().trim_end_matches("*/").trim().to_string())
         };
         if line == 0 {
-            return None;
+            return reason_in(file.comments_only_line(1));
         }
-        if let Some(reason) = reason_in(file.line(line)) {
+        if let Some(reason) = reason_in(file.comments_only_line(line)) {
             return Some(reason);
         }
         let mut unclosed: isize = 0;
         for candidate in (1..line).rev() {
-            let text = file.line(candidate);
-            if let Some(reason) = reason_in(text) {
+            if let Some(reason) = reason_in(file.comments_only_line(candidate)) {
                 return Some(reason);
             }
+            let text = file.line(candidate);
             if !is_comment(text) {
                 unclosed += bracket_balance(text);
             }
@@ -92,16 +92,17 @@ impl AllowDirectives {
         None
     }
 
-    pub(crate) fn count(&self, text: &str) -> BTreeMap<String, usize> {
+    pub(crate) fn count(&self, file: &SourceFile) -> BTreeMap<String, usize> {
         let mut counts = BTreeMap::new();
-        for capture in self.directive.captures_iter(text) {
+        for capture in self.directive.captures_iter(file.comments_only()) {
             *counts.entry(capture[1].to_string()).or_insert(0) += 1;
         }
         counts
     }
 
-    pub(crate) fn listed(&self, text: &str) -> Vec<(usize, String, String)> {
-        text.lines()
+    pub(crate) fn listed(&self, file: &SourceFile) -> Vec<(usize, String, String)> {
+        file.comments_only()
+            .lines()
             .enumerate()
             .flat_map(|(index, line)| {
                 self.directive.captures_iter(line).map(move |capture| {

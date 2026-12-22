@@ -223,7 +223,7 @@ good = "let line = std::env::var(\"TOKEN\");"
         )
         .rule(
             "npmrc",
-            "message = \"Keep the registry setting.\"\ninclude = [\".npmrc\"]\n[required]\nregex = 'registry='\n[[example]]\nlang = \"rust\"\nbad = \"let a = 1;\"\ngood = \"let a = \\\"registry=x\\\";\"\n",
+            "message = \"Keep the registry setting.\"\ninclude = [\".npmrc\"]\n[required]\nregex = 'registry='\n[[example]]\npath = \".npmrc\"\nbad = \"save-exact=true\"\ngood = \"registry=x\"\n",
         )
         .write(".gitignore", ".secrets/\n")
         .write(".npmrc", "token=abc\n")
