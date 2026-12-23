@@ -187,6 +187,8 @@ pub(crate) struct Within {
     pub source: String,
     pub matchers: Vec<(SupportLang, ItemMatcher)>,
     pub marker: Option<Regex>,
+    pub outside: Vec<(SupportLang, KindMatcher)>,
+    pub outside_marker: Option<Regex>,
 }
 
 pub(crate) struct PatternCheck {

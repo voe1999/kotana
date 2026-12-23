@@ -1,0 +1,19 @@
+message = "Layout, layoutSubviews(), viewWillLayoutSubviews(), viewDidLayoutSubviews(), updateConstraints() and their AppKit forms, runs often and must finish in the pass: it may send an action with a new size, but never starts a Task, awaits or dispatches to run later. Let the store's effects do the work the new size needs."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '\bTask\b|\bawait\b|\bDispatchQueue\b'
+lang = "swift"
+within = "function_declaration"
+marker = '^[^{]*\bfunc\s+(?:layoutSubviews|viewWillLayoutSubviews|viewDidLayoutSubviews|updateConstraints|updateViewConstraints|layout|viewWillLayout|viewDidLayout)\b'
+
+[[example]]
+lang = "swift"
+bad = [
+  "override func layoutSubviews() {\n  super.layoutSubviews()\n  Task { await terminal.resize(columns: columns, rows: rows) }\n}",
+  "override func viewDidLayoutSubviews() {\n  super.viewDidLayoutSubviews()\n  DispatchQueue.main.async { self.scrollToBottom() }\n}",
+]
+good = [
+  "override func viewDidLayoutSubviews() {\n  super.viewDidLayoutSubviews()\n  store.send(.resized(width: view.bounds.width))\n}",
+  "override func layoutSubviews() {\n  super.layoutSubviews()\n  setNeedsDisplay()\n}",
+]

@@ -1,0 +1,22 @@
+message = "All state lives in the store, view state included: a view reads store.state and calls store.send(_:) for every change, with no @State, @Binding, @Bindable, @AppStorage, @SceneStorage, @GestureState, @Query or fetch request of its own. The app's root keeps the store in a `let` and passes it through .environment(store); a control takes a Binding built from the store, such as Binding(get: { store.state.query }, set: { store.send(.queryChanged($0)) })."
+include = ["**/*.swift"]
+deployment_target = { iOS = "17.0", macOS = "14.0", tvOS = "17.0", watchOS = "10.0", visionOS = "1.0", macCatalyst = "17.0" }
+
+[pattern]
+regex = '@(?:State|Binding|Bindable|AppStorage|SceneStorage|GestureState|Query|FetchRequest|SectionedFetchRequest)\b'
+
+[[example]]
+lang = "swift"
+bad = [
+  "struct Search: View {\n  @State private var query = \"\"\n  var body: some View { TextField(\"Search\", text: $query) }\n}",
+  "struct Toggle: View { @Binding var isOn: Bool }",
+  "struct Editor: View { @Bindable var note: Note }",
+  "struct Shelf: View { @Query var books: [Book] }",
+  "struct Root: View { @AppStorage(\"theme\") var theme = \"light\" }",
+  "@main struct Reader: App { @State private var store = Store(state: State()) }",
+]
+good = [
+  "struct Search: View {\n  @Environment(Store.self) private var store\n  var body: some View {\n    TextField(\"Search\", text: Binding(get: { store.state.query }, set: { store.send(.queryChanged($0)) }))\n  }\n}",
+  "@main struct Reader: App {\n  let store = Store(state: State())\n  var body: some Scene { WindowGroup { Root().environment(store) } }\n}",
+  "struct Field: View {\n  @FocusState private var focused: Bool\n  @Environment(Store.self) private var store\n}",
+]

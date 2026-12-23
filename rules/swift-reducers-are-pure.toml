@@ -1,0 +1,21 @@
+message = "A reducer is a pure function of the state and the action: it changes the state and returns the effects to run, as values. It never awaits, starts a Task, reads the clock, makes an id or a random number, touches the network, disk, defaults or notifications, logs, or sends another action. Put what it needs, such as the time or a new id, into the action, and do the work in the effect that the store runs."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '\bawait\b|\basync\b|\bTask\b|\bDate\s*\(\s*\)|\bDate\.now\b|\bUUID\s*\(\s*\)|\bURLSession\b|\bUserDefaults\b|\bNotificationCenter\b|\bFileManager\b|\bDispatchQueue\b|\bProcessInfo\b|\bBundle\.main\b|\.shared\b|\bThread\b|\bTimer\b|\b(?:Continuous|Suspending)Clock\b|\bprint\s*\(|\bNSLog\s*\(|\bos_log\s*\(|\bLogger\s*\(|\.random\w*\s*\(|\.shuffled?\s*\(\s*\)|\bsend\s*\('
+lang = "swift"
+within = "function_declaration"
+marker = '^[^{]*\bfunc\s+reduce\b'
+
+[[example]]
+lang = "swift"
+bad = [
+  "func reduce(_ state: inout State, _ action: Action) -> [Effect] {\n  switch action {\n  case .added(let title):\n    state.notes.append(Note(id: UUID(), title: title, created: Date()))\n    return []\n  }\n}",
+  "func reduce(_ state: inout State, _ action: Action) async -> [Effect] {\n  state.notes = await loadNotes()\n  return []\n}",
+  "static func reduce(_ state: inout State, _ action: Action) -> [Effect] {\n  UserDefaults.standard.set(state.theme, forKey: \"theme\")\n  return []\n}",
+  "func reduce(_ state: inout State, _ action: Action) -> [Effect] {\n  state.order = state.notes.map(\\.id).shuffled()\n  return []\n}",
+]
+good = [
+  "func reduce(_ state: inout State, _ action: Action) -> [Effect] {\n  switch action {\n  case .added(let id, let title, let now):\n    state.notes.append(Note(id: id, title: title, created: now))\n    return [.save(state.notes)]\n  case .refresh:\n    state.isLoading = true\n    return [.fetchNotes]\n  }\n}",
+  "func load() async throws -> [Note] {\n  try await client.notes(since: Date.now)\n}",
+]

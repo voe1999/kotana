@@ -1,0 +1,20 @@
+message = "A store changes its state only by passing it to the reducer, `let effects = reduce(&state, action)`, in send(_:). Set the starting state in init; every later change is an action the reducer handles."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '(?m)(?:^|[;{])[ \t]*(?:self[ \t]*\.[ \t]*)?state(?:[ \t]*\.[ \t]*\w+|[ \t]*\[[^\]\n]*\]|[?!])*[ \t]*(?:(?:[-+*/%&|^]|<<|>>|\?\?)?=(?:[^=]|$)|\.[ \t]*(?:append|insert|remove\w*|toggle|sort|reverse|merge|update\w*|form\w+|subtract|swapAt|popLast|move)[ \t]*\()'
+lang = "swift"
+within = "class_declaration"
+marker = '@Observable\b'
+outside = ["init_declaration", "class_declaration", "protocol_declaration"]
+
+[[example]]
+lang = "swift"
+bad = [
+  "@Observable final class Library {\n  private(set) var state: State\n  init(state: State) { self.state = state }\n  func send(_ action: Action) {\n    state.isLoading = true\n  }\n}",
+  "@Observable final class Library {\n  private(set) var state = State()\n  func send(_ action: Action) {\n    Task { self.state.books.append(Book()) }\n  }\n}",
+  "@Observable final class Library {\n  private(set) var state = State()\n  func send(_ action: Action) { state = State() }\n}",
+]
+good = [
+  "@Observable final class Library {\n  private(set) var state: State\n  init(state: State) { self.state = state }\n  func send(_ action: Action) {\n    let effects = reduce(&state, action)\n    if state.books.count == 0 { return }\n    let state = effects.count\n  }\n}",
+]

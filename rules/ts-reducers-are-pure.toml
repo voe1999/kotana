@@ -1,0 +1,24 @@
+message = "A slice's reducers are pure: they update the draft state from the action, and Immer turns that into the next state. They never await, fetch, read the clock, make an id or a random number, touch storage, the DOM or timers, log, run an Effect or dispatch. Make the id or the time in the action's prepare callback, fetch in createAsyncThunk or RTK Query, and react to an action in listener middleware."
+include = ["**/*.{ts,tsx,mts,cts}"]
+
+[pattern]
+regex = '\bawait\b|\basync\b|\bfetch\s*\(|\bDate\.now\s*\(|\bnew\s+Date\s*\(\s*\)|\bMath\.random\s*\(|\bcrypto\.|\brandomUUID\s*\(|\bnanoid\s*\(|\b(?:localStorage|sessionStorage|indexedDB|document|window|navigator|location|history|globalThis)\.|\bset(?:Timeout|Interval)\s*\(|\bqueueMicrotask\s*\(|\brequestAnimationFrame\s*\(|\bconsole\.|\bperformance\.now\s*\(|\bdispatch\s*\(|\bEffect\.run\w*\s*\('
+lang = "ts"
+within = ["pair", "call_expression"]
+marker = '^(?:reducers|extraReducers)\s*:|^createReducer\s*\('
+outside = ["pair", "method_definition", "call_expression"]
+outside_marker = '^prepare\b|^create\.asyncThunk\b'
+
+[[example]]
+lang = "ts"
+bad = [
+  "const notes = createSlice({\n  name: \"notes\",\n  initialState,\n  reducers: {\n    added(state, action: PayloadAction<string>) {\n      state.notes.push({ id: nanoid(), title: action.payload, at: Date.now() });\n    },\n  },\n});",
+  "const notes = createSlice({\n  name: \"notes\",\n  initialState,\n  reducers: {\n    saved(state) { localStorage.setItem(\"notes\", JSON.stringify(state)); },\n  },\n});",
+  "const notes = createSlice({\n  name: \"notes\",\n  initialState,\n  reducers: {},\n  extraReducers: (builder) => {\n    builder.addCase(loaded.fulfilled, (state, action) => {\n      console.log(action);\n      state.notes = action.payload;\n    });\n  },\n});",
+  "const theme = createReducer(\"light\", (builder) => {\n  builder.addCase(toggled, () => (Math.random() > 0.5 ? \"dark\" : \"light\"));\n});",
+]
+good = [
+  "const notes = createSlice({\n  name: \"notes\",\n  initialState,\n  reducers: {\n    added: {\n      reducer(state, action: PayloadAction<Note>) {\n        state.notes.push(action.payload);\n      },\n      prepare(title: string) {\n        return { payload: { id: nanoid(), title, at: Date.now() } };\n      },\n    },\n    renamed: {\n      reducer: (state, action: PayloadAction<Note>) => state,\n      prepare: (title: string) => ({ payload: { id: nanoid(), title, at: Date.now() } }),\n    },\n  },\n});",
+  "const notes = createAppSlice({\n  name: \"notes\",\n  initialState,\n  reducers: (create) => ({\n    load: create.asyncThunk(async (id: string) => (await fetch(`/notes/${id}`)).json(), {\n      fulfilled: (state, action) => {\n        state.current = action.payload;\n      },\n    }),\n  }),\n});",
+  "export const loadNotes = createAsyncThunk(\"notes/load\", async () => {\n  const response = await fetch(\"/notes\");\n  return (await response.json()) as Note[];\n});",
+]

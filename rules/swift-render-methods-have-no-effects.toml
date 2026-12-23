@@ -1,0 +1,20 @@
+message = "A method that renders, updateProperties(), updateConfiguration(using:), draw(_:) or updateLayer(), sets properties from store.state and returns. UIKit and AppKit call it again whenever what it read changes, so it never sends an action, starts a Task, awaits or dispatches; send actions from the controls' handlers, and start work from the store's effects."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '\bsend\s*\(|\bTask\b|\bawait\b|\bDispatchQueue\b'
+lang = "swift"
+within = "function_declaration"
+marker = '^[^{]*\bfunc\s+(?:updateProperties|updateConfiguration|draw|updateLayer)\b'
+
+[[example]]
+lang = "swift"
+bad = [
+  "override func updateProperties() {\n  super.updateProperties()\n  if store.state.notes.isEmpty { store.send(.refresh) }\n}",
+  "override func updateConfiguration(using state: UICellConfigurationState) {\n  Task { await thumbnails.load(for: item) }\n}",
+  "override func draw(_ rect: CGRect) {\n  DispatchQueue.main.async { self.setNeedsDisplay() }\n}",
+]
+good = [
+  "override func updateProperties() {\n  super.updateProperties()\n  titleLabel.text = store.state.title\n  refreshButton.isEnabled = !store.state.isLoading\n}",
+  "@objc private func refresh() { store.send(.refresh) }",
+]

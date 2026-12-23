@@ -2,9 +2,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use ast_grep_core::Pattern;
-use ast_grep_core::matcher::KindMatcher;
-use ast_grep_language::SupportLang;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use regex::Regex;
 use serde::Deserialize;
@@ -12,11 +9,9 @@ use serde::Deserialize;
 use crate::declared_names::{ALL_NAME_ROLES, NameRole, words_of};
 use crate::deployment::compile_minimums;
 use crate::doc_comments::DOCUMENTED_ROLES;
-use crate::rule::{
-    Check, CommentReading, CommentsCheck, DocsCheck, Example, FilesCheck, ItemMatcher, MacroCalls, ModuleName,
-    NamesCheck, PatternCheck, PatternMatcher, Rule, SignalsCheck, Within,
-};
-use crate::source::{contains_macro_call, language_named, macro_calls_as_function_calls};
+use crate::pattern_file::{PatternFile, compile_pattern};
+use crate::rule::{Check, CommentsCheck, DocsCheck, Example, FilesCheck, ModuleName, NamesCheck, Rule, SignalsCheck};
+use crate::source::language_named;
 use crate::text_tables::{ExistsFile, TermsFile, compile_exists, compile_terms};
 use crate::unit_tables::{ForbidFile, LayersFile, UniqueFile, compile_forbid, compile_layers, compile_unique};
 
@@ -110,18 +105,6 @@ struct DocsFile {
 
 fn documents_parameters() -> bool {
     true
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PatternFile {
-    syntax: Option<String>,
-    regex: Option<String>,
-    lang: Option<String>,
-    in_comments: Option<InComments>,
-    within: Option<String>,
-    marker: Option<String>,
-    selector: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -300,157 +283,6 @@ fn vocabulary(entries: &[String]) -> Result<BTreeSet<String>> {
         .map(|entry| match words_of(entry).as_slice() {
             [word] => Ok(word.clone()),
             _ => bail!("`words` lists single words; `{entry}` is not one word"),
-        })
-        .collect()
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum InComments {
-    Flag(bool),
-    Word(String),
-}
-
-fn comment_reading(in_comments: Option<InComments>, matcher: &PatternMatcher) -> Result<CommentReading> {
-    let reading = match in_comments {
-        None | Some(InComments::Flag(false)) => CommentReading::Skip,
-        Some(InComments::Flag(true)) => CommentReading::Include,
-        Some(InComments::Word(word)) if word == "only" => CommentReading::Only,
-        Some(InComments::Word(word)) => bail!("`in_comments` is true, false or \"only\", not \"{word}\""),
-    };
-    if reading == CommentReading::Only && !matches!(matcher, PatternMatcher::Text(_)) {
-        bail!("`in_comments = \"only\"` reads comment text, so it needs a `regex`");
-    }
-    Ok(reading)
-}
-
-fn compile_pattern(pattern: PatternFile, table: &str) -> Result<PatternCheck> {
-    let source = pattern
-        .syntax
-        .clone()
-        .or_else(|| pattern.regex.clone())
-        .unwrap_or_default();
-    let language = pattern.lang.as_deref().map(language_named).transpose()?;
-    let macro_calls = if language == Some(SupportLang::Rust)
-        && [&pattern.syntax, &pattern.within]
-            .into_iter()
-            .flatten()
-            .any(|text| contains_macro_call(text))
-    {
-        MacroCalls::AsFunctionCalls
-    } else {
-        MacroCalls::AsWritten
-    };
-    let matcher = match (pattern.syntax, pattern.regex) {
-        (Some(syntax), None) => {
-            let Some(language) = language else {
-                bail!("a `syntax` pattern needs `lang`");
-            };
-            PatternMatcher::Syntax(compile_syntax(
-                &syntax,
-                pattern.selector.as_deref(),
-                language,
-                macro_calls,
-            )?)
-        }
-        (None, Some(_)) if pattern.selector.is_some() => bail!("`selector` picks a node of a `syntax` pattern"),
-        (None, Some(regex)) => PatternMatcher::Text(Regex::new(&regex)?),
-        _ => bail!("{table} needs exactly one of `syntax` or `regex`"),
-    };
-    let within = match pattern.within {
-        None => {
-            if pattern.marker.is_some() {
-                bail!("`marker` narrows `within`; add `within`");
-            }
-            None
-        }
-        Some(_) if table != "[required]" => bail!("`within` belongs to [required]"),
-        Some(within) => {
-            let Some(language) = language else {
-                bail!("`within` needs `lang`");
-            };
-            Some(Within {
-                matchers: compile_items(&within, language, macro_calls)?,
-                source: within,
-                marker: pattern.marker.as_deref().map(Regex::new).transpose()?,
-            })
-        }
-    };
-    let in_comments = comment_reading(pattern.in_comments, &matcher)?;
-    Ok(PatternCheck {
-        source,
-        matcher,
-        in_comments,
-        macro_calls,
-        within,
-    })
-}
-
-fn languages_for(language: SupportLang) -> Vec<SupportLang> {
-    if language == SupportLang::TypeScript {
-        vec![SupportLang::TypeScript, SupportLang::Tsx]
-    } else {
-        vec![language]
-    }
-}
-
-fn pattern_source(syntax: &str, macro_calls: MacroCalls) -> String {
-    match macro_calls {
-        MacroCalls::AsWritten => syntax.to_string(),
-        MacroCalls::AsFunctionCalls => macro_calls_as_function_calls(syntax),
-    }
-}
-
-fn compile_syntax(
-    syntax: &str,
-    selector: Option<&str>,
-    language: SupportLang,
-    macro_calls: MacroCalls,
-) -> Result<Vec<(SupportLang, Pattern)>> {
-    let source = pattern_source(syntax, macro_calls);
-    let build = |candidate: SupportLang| match selector {
-        None => Pattern::try_new(&source, candidate),
-        Some(selector) => Pattern::contextual(&source, selector, candidate),
-    };
-    let primary = build(language).map_err(|error| match selector {
-        None => anyhow::anyhow!("pattern `{syntax}` does not parse: {error}"),
-        Some(selector) => anyhow::anyhow!(
-            "pattern `{syntax}` with `selector = \"{selector}\"` does not compile: {error}; `kotana tree <file>` shows the kinds"
-        ),
-    })?;
-    let mut compiled = vec![(language, primary)];
-    for extra in languages_for(language).into_iter().skip(1) {
-        if let Ok(pattern) = build(extra) {
-            compiled.push((extra, pattern));
-        }
-    }
-    Ok(compiled)
-}
-
-fn compile_items(
-    within: &str,
-    language: SupportLang,
-    macro_calls: MacroCalls,
-) -> Result<Vec<(SupportLang, ItemMatcher)>> {
-    let is_kind = within
-        .chars()
-        .all(|character| character.is_ascii_lowercase() || character == '_');
-    if !is_kind {
-        return Ok(compile_syntax(within, None, language, macro_calls)?
-            .into_iter()
-            .map(|(language, pattern)| (language, ItemMatcher::Syntax(pattern)))
-            .collect());
-    }
-    languages_for(language)
-        .into_iter()
-        .map(|candidate| {
-            KindMatcher::try_new(within, candidate)
-                .map(|matcher| (candidate, ItemMatcher::Kind(matcher)))
-                .map_err(|_| {
-                    anyhow::anyhow!(
-                        "`within = \"{within}\"` is not a syntax node kind; `kotana tree <file>` shows the kinds"
-                    )
-                })
         })
         .collect()
 }

@@ -35,7 +35,12 @@ Releases follow semantic versioning, and each one's notes are on the GitHub rele
      - `swift-structured-tasks` bans a `Task` in `onAppear`, a `Task` per loop pass, a `Task` in `deinit` that captures `self`, a stream continuation carried out of its closure, and task priorities.
      - `swift-async-not-callbacks`, `swift-timers-as-tasks` and `swift-no-combine` replace completion handlers, timers and `asyncAfter`, and Combine with async functions, tasks and async sequences.
      - `swift-observable-not-observableobject` uses `@Observable` where the deployment target is iOS 17 or macOS 14 and later, `swift-notifications-as-sequences` reads notifications as async sequences from iOS 15 and macOS 12, and `swift-task-sleep-for` sleeps for a `Duration`.
-   - TypeScript: tests that assert (`ts-tests-assert`), and with Effect, typed errors (`ts-effect-typed-errors`).
+   - Swift state, which all lives in one store (see "State"):
+     - `swift-views-hold-no-state` bans `@State`, `@Binding`, `@Bindable`, `@AppStorage`, `@SceneStorage`, `@GestureState`, `@Query` and fetch requests in SwiftUI, and `swift-uikit-views-hold-no-state` bans stored `var`s, property observers and delegates in UIKit and AppKit views, view controllers and cells. Both apply where the deployment target has Observation, iOS 17 or macOS 14 and later.
+     - `swift-store-exposes-state-and-send` keeps an `@Observable` class to `private(set) var state` and `send(_:)`, and `swift-store-changes-state-in-reduce` lets it change `state` only through the reducer.
+     - `swift-reducers-are-pure` keeps a `func reduce` from awaiting, starting tasks, reading the clock, making ids or random numbers, doing I/O, logging or sending.
+     - `swift-render-methods-have-no-effects` keeps `updateProperties()`, `updateConfiguration(using:)`, `draw(_:)` and `updateLayer()` to setting properties, and `swift-layout-methods-have-no-effects` lets the layout methods send a new size but not start tasks, await or dispatch.
+   - TypeScript: tests that assert (`ts-tests-assert`), and with Effect, typed errors (`ts-effect-typed-errors`). State, in one Redux Toolkit store: `ts-redux-with-toolkit` bans hand-written Redux (reducer functions, `switch (action.type)`, `createStore`, `useSyncExternalStore` stores, imports from `redux`), `ts-components-hold-no-state` bans `useState`, `useReducer`, `useActionState`, `useOptimistic` and class component state, `ts-state-lives-in-the-store` bans second homes for state (MobX, Valtio, Jotai, Recoil, Zustand, signals, other query caches, form libraries, state-machine actors), and `ts-reducers-are-pure` keeps a slice's `reducers` and `extraReducers`, and `createReducer`, free of effects, leaving ids and times to `prepare` and fetching to `createAsyncThunk`.
 
    Every finding fails; there is no baseline to record existing ones in. Fix them, or, where the person who owns the code says a line is right, allow it (see "Allowing a line"). Vendored and generated code is not checked: mark its paths `linguist-vendored` or `linguist-generated` in the root `.gitattributes`, or keep a generated marker such as `@generated` or `Code generated` in a comment in the file's first five lines.
 
@@ -64,6 +69,53 @@ Releases follow semantic versioning, and each one's notes are on the GitHub rele
    ```
 
    The guide tells an agent to read `kotana map` before writing code, to run `kotana check` before finishing, to fix every finding and allow a line only when the person says so, and to turn a person's correction into a rule. Use `CLAUDE.md` instead of `AGENTS.md` for Claude Code, and add the edit hook below so findings reach the agent as it writes.
+
+## State
+
+The built-in state rules hold every repository to one shape: all state, a text field's contents and whether a sheet is open included, lives in a store and changes only through a pure reducer.
+
+```swift
+struct AppState: Equatable, Sendable { var query = ""; var notes: [Note] = [] }
+enum Action: Sendable { case queryChanged(String), loaded([Note]) }
+enum Effect: Sendable { case search(String) }
+
+func reduce(_ state: inout AppState, _ action: Action) -> [Effect] {
+  switch action {
+  case .queryChanged(let query):
+    state.query = query
+    return [.search(query)]
+  case .loaded(let notes):
+    state.notes = notes
+    return []
+  }
+}
+
+@MainActor @Observable final class Store {
+  private(set) var state: AppState
+  private let run: @Sendable (Effect) async -> Action?
+
+  init(state: AppState, run: @escaping @Sendable (Effect) async -> Action?) {
+    self.state = state
+    self.run = run
+  }
+
+  func send(_ action: Action) {
+    let effects = reduce(&state, action)
+    let run = self.run
+    for effect in effects { perform(effect, with: run) }
+  }
+
+  private func perform(_ effect: Effect, with run: @escaping @Sendable (Effect) async -> Action?) {
+    Task { if let next = await run(effect) { send(next) } }
+  }
+}
+```
+
+- The app's root keeps the store in a `let` and passes it down with `.environment(store)`. A SwiftUI view reads `store.state` and builds a control's binding from the store: `Binding(get: { store.state.query }, set: { store.send(.queryChanged($0)) })`. `@FocusState` is the one wrapper left, as SwiftUI offers focus no other way; mirror it into the store.
+- A UIKit view controller keeps its subviews in `let`, sends an action from each control's handler, and sets its views from `store.state` in `updateProperties()` (iOS 26), where UIKit tracks what it reads and calls it again when that changes. On iOS 18 it reads in `viewWillLayoutSubviews()` with `UIObservationTrackingEnabled` set in the Info.plist, and on iOS 17 in `withObservationTracking(_:onChange:)`, which it calls again from `onChange`.
+- The time, a new id or a random value enters the reducer through an action; the effects, run by the store, do the I/O and answer with actions.
+- `@Observable` tracks `state` as one property, so a view that reads any of it is updated on every change. Split a large app into one store per feature, and set a UIKit property only when its value differs.
+- On the web, the store is Redux Toolkit's: `createSlice` for each part of the state, `configureStore` for the one store, `prepare` callbacks for ids and times, `createAsyncThunk` or RTK Query for server data, listener middleware for reactions, and `useSelector` and `useDispatch` in components. Forms and machines are slice state too.
 
 ## Commands
 
@@ -211,6 +263,29 @@ lang = "rust"
 
 Rust macro arguments are parsed as call arguments when the pattern contains a macro call, so `assert_eq!($A, $A)` finds an assertion whose two sides are the same expression.
 
+With `within`, `marker` and `outside`, a pattern applies only inside certain items, as `[required]`'s do below. `within` names one or more syntax node kinds (`kotana tree <file>` shows them) or syntax patterns in `lang`, and `marker` is a regex an item's attributes and head, everything before its body, must match. A match counts when, walking out from it, it reaches such an item before any item whose kind is listed in `outside`. So this bans `await` anywhere in a `func reduce`, closures included:
+
+```toml
+[pattern]
+regex = '\bawait\b'
+lang = "swift"
+within = "function_declaration"
+marker = '^[^{]*\bfunc\s+reduce\b'
+```
+
+and this bans a stored `var` declared in an `@Observable` class's body, but not a local `var` in one of its methods or a property of a type nested in it:
+
+```toml
+[pattern]
+regex = '(?m)^[ \t]*var\b'
+lang = "swift"
+within = "class_declaration"
+marker = '@Observable\b'
+outside = ["function_declaration", "init_declaration", "lambda_literal", "class_declaration"]
+```
+
+A match that starts where an item starts, such as a `func` at the start of a method, is outside that item. `outside_marker` narrows `outside` to the items whose head matches it, so `outside = ["method_definition", "pair"]` with `outside_marker = '^prepare\b'` lets a Redux Toolkit `prepare` callback inside `reducers` make ids.
+
 A `syntax` pattern for `ts` also matches `.tsx` files. A `regex` skips matches inside comments unless `in_comments = true`, and with `include = ["**/*"]` it checks any text file, not only code. `in_comments = "only"` reads only comments in code files, and other text files such as Markdown whole, for a rule about prose: a word that belongs in an import path or a string, such as `playwright-core`, is reported only where it is written as prose.
 
 ### `[required]`
@@ -228,7 +303,7 @@ lang = "swift"
 
 The `bad` example is code without the match; the `good` example has it. A file that is right to lack it goes in `exclude`.
 
-With `within`, the check applies to each item instead of each file. `within` is a syntax node kind (`kotana tree <file>` shows them) or a syntax pattern, in `lang`. `marker` is an optional regex an item must match to be checked; it reads the item's attributes and head, everything before its body, so a function that mentions `#[test]` in its body is not a test. Each checked item without a match is a finding at the item.
+With `within`, the check applies to each item instead of each file. `within` is a syntax node kind (`kotana tree <file>` shows them) or a syntax pattern, in `lang`, or a list of them. `marker` is an optional regex an item must match to be checked; it reads the item's attributes and head, everything before its body, so a function that mentions `#[test]` in its body is not a test. Each checked item without a match is a finding at the item.
 
 ```toml
 message = "A test must assert."

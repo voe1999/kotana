@@ -11,7 +11,7 @@ The judgment calls for concurrent Swift that no rule can check. The compiler, in
 
 ## Actors
 
-- Shared mutable state lives in an actor. One actor owns one piece of state and the operations that must be atomic on it.
+- App state lives in the one store and changes only through its reducer. Other shared mutable state, such as a connection or a cache behind an effect, lives in an actor: one actor owns one piece of state and the operations that must be atomic on it.
 - An actor without state is not a background queue: to run work off the caller's actor, mark the function `@concurrent`.
 - Change actor state in synchronous code. After every `await` inside an actor, other calls may have run: read the state again instead of trusting what you read before, and never force-unwrap it.
 

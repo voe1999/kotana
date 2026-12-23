@@ -1,0 +1,17 @@
+message = "All state lives in the store, component state included: a component reads the store with useSelector and dispatches an action for every change with useDispatch, both from react-redux. No useState, useReducer, useActionState, useOptimistic or class component state; an input's value comes from the store and its onChange dispatches."
+include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
+
+[pattern]
+regex = '\buse(?:State|Reducer|ActionState|Optimistic)\s*[<(]|\bthis\.setState\s*\(|\bthis\.state\s*='
+
+[[example]]
+lang = "tsx"
+bad = [
+  "function Search() {\n  const [query, setQuery] = useState(\"\");\n  return <input value={query} onChange={(event) => setQuery(event.target.value)} />;\n}",
+  "const [state, dispatch] = React.useReducer(reduce, initial);",
+  "class Counter extends Component { increment() { this.setState({ count: 1 }); } }",
+]
+good = [
+  "function Search() {\n  const query = useSelector(selectQuery);\n  const dispatch = useDispatch();\n  return <input value={query} onChange={(event) => dispatch(queryChanged(event.target.value))} />;\n}",
+  "const field = useRef<HTMLInputElement>(null);",
+]

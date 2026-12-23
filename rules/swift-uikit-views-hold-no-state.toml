@@ -1,0 +1,23 @@
+message = "All state lives in the store, view state included: a UIKit or AppKit view, view controller or cell keeps no stored var, property observer or delegate of its own. Keep subviews in `let` (or `lazy var` when they need self), read store.state where the view renders, in updateProperties() on iOS 26 or in layoutSubviews/viewWillLayoutSubviews, and send an action from every control's handler."
+include = ["**/*.swift"]
+deployment_target = { iOS = "17.0", macOS = "14.0", tvOS = "17.0", watchOS = "10.0", visionOS = "1.0", macCatalyst = "17.0" }
+
+[pattern]
+regex = '(?m)^[ \t]*(?:(?:@(?:objc|nonobjc|MainActor|ObservationIgnored|NSCopying|available\([^)\n]*\))|private|fileprivate|internal|public|open|package|final|static|class|weak|unowned|nonisolated|override|dynamic|(?:private|fileprivate|internal|public|package)\(set\))[ \t]+)*var[ \t]+\w+[ \t]*(?::[^={\n]*)?(?:=[^{\n]*)?$|\b(?:didSet|willSet)\b'
+lang = "swift"
+within = "class_declaration"
+marker = '\bclass\s+\w+(?:<[^>\n]*>)?\s*:\s*\w*(?:View|ViewController|Controller|Cell|Window|Control|Button|Label|Field|Bar)\b'
+outside = ["function_declaration", "init_declaration", "deinit_declaration", "computed_property", "lambda_literal", "class_declaration", "protocol_declaration", "subscript_declaration"]
+
+[[example]]
+lang = "swift"
+bad = [
+  "final class FeedViewController: UIViewController {\n  private var rows: [Row] = []\n}",
+  "final class NoteCell: UICollectionViewCell {\n  override var isSelected: Bool { didSet { render() } }\n}",
+  "final class PlayerView: UIView {\n  weak var delegate: PlayerViewDelegate?\n}",
+  "final class Sidebar: NSViewController {\n  var selection: Int?\n}",
+]
+good = [
+  "final class FeedViewController: UIViewController {\n  private let store: Store\n  private let tableView = UITableView()\n  @IBOutlet private weak var titleLabel: UILabel!\n  private lazy var dataSource = makeDataSource()\n  override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }\n  init(store: Store) {\n    var copy = store\n    self.store = copy\n    super.init(nibName: nil, bundle: nil)\n  }\n  override func updateProperties() {\n    super.updateProperties()\n    var title = store.state.title\n    titleLabel.text = title\n  }\n}",
+  "final class Exporter {\n  var progress = 0.0\n}",
+]

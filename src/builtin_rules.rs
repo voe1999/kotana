@@ -38,6 +38,10 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
         include_str!("../rules/swift-isolation-not-threads.toml"),
     ),
     (
+        "swift-layout-methods-have-no-effects",
+        include_str!("../rules/swift-layout-methods-have-no-effects.toml"),
+    ),
+    (
         "swift-no-assume-isolated",
         include_str!("../rules/swift-no-assume-isolated.toml"),
     ),
@@ -58,6 +62,22 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
     (
         "swift-observable-not-observableobject",
         include_str!("../rules/swift-observable-not-observableobject.toml"),
+    ),
+    (
+        "swift-reducers-are-pure",
+        include_str!("../rules/swift-reducers-are-pure.toml"),
+    ),
+    (
+        "swift-render-methods-have-no-effects",
+        include_str!("../rules/swift-render-methods-have-no-effects.toml"),
+    ),
+    (
+        "swift-store-changes-state-in-reduce",
+        include_str!("../rules/swift-store-changes-state-in-reduce.toml"),
+    ),
+    (
+        "swift-store-exposes-state-and-send",
+        include_str!("../rules/swift-store-exposes-state-and-send.toml"),
     ),
     (
         "swift-structured-tasks",
@@ -81,6 +101,14 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
         include_str!("../rules/swift-type-shadows-module.toml"),
     ),
     (
+        "swift-uikit-views-hold-no-state",
+        include_str!("../rules/swift-uikit-views-hold-no-state.toml"),
+    ),
+    (
+        "swift-views-hold-no-state",
+        include_str!("../rules/swift-views-hold-no-state.toml"),
+    ),
+    (
         "swift-warnings-are-errors",
         include_str!("../rules/swift-warnings-are-errors.toml"),
     ),
@@ -89,8 +117,24 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
         include_str!("../rules/tests-name-the-error.toml"),
     ),
     (
+        "ts-components-hold-no-state",
+        include_str!("../rules/ts-components-hold-no-state.toml"),
+    ),
+    (
         "ts-effect-typed-errors",
         include_str!("../rules/ts-effect-typed-errors.toml"),
+    ),
+    (
+        "ts-reducers-are-pure",
+        include_str!("../rules/ts-reducers-are-pure.toml"),
+    ),
+    (
+        "ts-redux-with-toolkit",
+        include_str!("../rules/ts-redux-with-toolkit.toml"),
+    ),
+    (
+        "ts-state-lives-in-the-store",
+        include_str!("../rules/ts-state-lives-in-the-store.toml"),
     ),
     ("ts-tests-assert", include_str!("../rules/ts-tests-assert.toml")),
 ];

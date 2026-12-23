@@ -1,4 +1,4 @@
-message = "Model state with @Observable, not ObservableObject: views hold it in @State, pass it plainly or through @Bindable and @Environment, and code that needs a stream of changes reads Observations or an async sequence."
+message = "Make the store @Observable, not ObservableObject: the app's root keeps it in a `let`, views read it through @Environment, and code that needs a stream of changes reads Observations or an async sequence."
 include = ["**/*.swift"]
 deployment_target = { iOS = "17.0", macOS = "14.0", tvOS = "17.0", watchOS = "10.0", visionOS = "1.0", macCatalyst = "17.0" }
 
@@ -14,8 +14,8 @@ bad = [
   "struct Root: View { @EnvironmentObject var library: Library }",
 ]
 good = [
-  "@Observable final class Library { var books: [Book] = [] }",
-  "struct Shelf: View { @State private var library = Library() }",
-  "struct Row: View { @Bindable var book: Book }",
+  "@Observable final class Library { private(set) var state = State() }",
+  "@main struct Reader: App { let library = Library() }",
+  "struct Row: View { let book: Book }",
   "struct Root: View { @Environment(Library.self) private var library }",
 ]

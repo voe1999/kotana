@@ -9,7 +9,7 @@ use crate::doc_comments::{DocRequirements, missing_docs};
 use crate::finding::{AllowDirectives, Finding};
 use crate::rule::{
     Check, CommentReading, CommentsCheck, DocsCheck, FilesCheck, ItemMatcher, MacroCalls, ModuleName, NamesCheck,
-    PatternCheck, PatternMatcher, Rule,
+    PatternCheck, PatternMatcher, Rule, Within,
 };
 use crate::source::{SourceFile, SyntaxNode, SyntaxTree, line_of};
 use crate::string_literals::string_texts;
@@ -232,10 +232,64 @@ fn check_pattern(rule: &Rule, pattern: &PatternCheck, file: &SourceFile, tree: O
     let tree = rewritten.as_ref().or(tree);
     let skipped = comment_ranges(pattern, tree);
     let root = tree.map(|tree| tree.root());
-    matching_lines(pattern, file, root.as_ref(), &skipped)
+    let mut starts = match_starts(pattern, file, root.as_ref(), &skipped);
+    if let Some(within) = &pattern.within {
+        let (Some(root), Some(language)) = (root.as_ref(), file.language) else {
+            return Vec::new();
+        };
+        starts.retain(|start| inside_marked_item(within, language, root, *start));
+    }
+    lines_of(file, &starts)
         .into_iter()
         .map(|line| Finding::at_line(&rule.id, file, line, rule.message.clone()))
         .collect()
+}
+
+fn is_item(within: &Within, language: SupportLang, node: &SyntaxNode) -> bool {
+    within
+        .matchers
+        .iter()
+        .filter(|(candidate, _)| *candidate == language)
+        .any(|(_, matcher)| match matcher {
+            ItemMatcher::Kind(kind) => node.matches(kind),
+            ItemMatcher::Syntax(syntax) => node.matches(syntax),
+        })
+}
+
+fn marked(within: &Within, item: &SyntaxNode) -> bool {
+    within
+        .marker
+        .as_ref()
+        .is_none_or(|marker| marker.is_match(&head_with_attributes(item)))
+}
+
+fn inside_marked_item(within: &Within, language: SupportLang, root: &SyntaxNode, start: usize) -> bool {
+    let mut around = Vec::new();
+    let mut node = root.clone();
+    loop {
+        let next = node.children().find(|child| child.range().contains(&start));
+        let Some(child) = next else { break };
+        around.push(child.clone());
+        node = child;
+    }
+    for enclosing in around.iter().rev().filter(|enclosing| enclosing.range().start < start) {
+        if is_item(within, language, enclosing) && marked(within, enclosing) {
+            return true;
+        }
+        let stops = within
+            .outside
+            .iter()
+            .any(|(candidate, kind)| *candidate == language && enclosing.matches(kind));
+        if stops
+            && within
+                .outside_marker
+                .as_ref()
+                .is_none_or(|marker| marker.is_match(&head_with_attributes(enclosing)))
+        {
+            return false;
+        }
+    }
+    false
 }
 
 fn check_required(rule: &Rule, pattern: &PatternCheck, file: &SourceFile, tree: Option<&SyntaxTree>) -> Vec<Finding> {
@@ -245,7 +299,7 @@ fn check_required(rule: &Rule, pattern: &PatternCheck, file: &SourceFile, tree: 
     skipped.extend(tree.map(string_texts).unwrap_or_default());
     let Some(within) = &pattern.within else {
         let root = tree.map(|tree| tree.root());
-        if !matching_lines(pattern, file, root.as_ref(), &skipped).is_empty() {
+        if !match_starts(pattern, file, root.as_ref(), &skipped).is_empty() {
             return Vec::new();
         }
         return vec![Finding {
@@ -259,23 +313,18 @@ fn check_required(rule: &Rule, pattern: &PatternCheck, file: &SourceFile, tree: 
     let (Some(tree), Some(language)) = (tree, file.language) else {
         return Vec::new();
     };
-    let Some((_, items)) = within.matchers.iter().find(|(candidate, _)| *candidate == language) else {
-        return Vec::new();
-    };
     let root = tree.root();
-    let found: Vec<SyntaxNode> = match items {
-        ItemMatcher::Kind(matcher) => root.find_all(matcher).map(|item| item.get_node().clone()).collect(),
-        ItemMatcher::Syntax(matcher) => root.find_all(matcher).map(|item| item.get_node().clone()).collect(),
-    };
+    let mut found: Vec<SyntaxNode> = Vec::new();
+    for (_, items) in within.matchers.iter().filter(|(candidate, _)| *candidate == language) {
+        match items {
+            ItemMatcher::Kind(matcher) => found.extend(root.find_all(matcher).map(|item| item.get_node().clone())),
+            ItemMatcher::Syntax(matcher) => found.extend(root.find_all(matcher).map(|item| item.get_node().clone())),
+        }
+    }
     found
         .iter()
-        .filter(|item| {
-            within
-                .marker
-                .as_ref()
-                .is_none_or(|marker| marker.is_match(&head_with_attributes(item)))
-        })
-        .filter(|item| matching_lines(pattern, file, Some(item), &skipped).is_empty())
+        .filter(|item| marked(within, item))
+        .filter(|item| match_starts(pattern, file, Some(item), &skipped).is_empty())
         .map(|item| {
             let message = format!(
                 "nothing in this `{}` matches `{}`. {}",
@@ -308,7 +357,7 @@ fn head_with_attributes(item: &SyntaxNode) -> String {
     parts.join("\n")
 }
 
-fn matching_lines(
+fn match_starts(
     pattern: &PatternCheck,
     file: &SourceFile,
     node: Option<&SyntaxNode>,
@@ -322,24 +371,26 @@ fn matching_lines(
             let Some((_, matcher)) = compiled.iter().find(|(candidate, _)| *candidate == language) else {
                 return Vec::new();
             };
-            node.find_all(matcher).map(|found| line_of(found.get_node())).collect()
+            node.find_all(matcher)
+                .map(|found| found.get_node().range().start)
+                .collect()
         }
         PatternMatcher::Text(regex) => {
             let range = node.map_or(0..file.text.len(), |node| node.range());
-            let mut lines: Vec<usize> = Vec::new();
-            for found in regex.find_iter(&file.text[range.clone()]) {
-                let start = range.start + found.start();
-                if skipped.iter().any(|skip| skip.contains(&start)) {
-                    continue;
-                }
-                let line = file.text[..start].matches('\n').count() + 1;
-                if lines.last() != Some(&line) {
-                    lines.push(line);
-                }
-            }
-            lines
+            regex
+                .find_iter(&file.text[range.clone()])
+                .map(|found| range.start + found.start())
+                .filter(|start| !skipped.iter().any(|skip| skip.contains(start)))
+                .collect()
         }
     }
+}
+
+fn lines_of(file: &SourceFile, starts: &[usize]) -> Vec<usize> {
+    starts
+        .iter()
+        .map(|start| file.text[..*start].matches('\n').count() + 1)
+        .collect()
 }
 
 pub(crate) fn check_paths(rule: &Rule, policy: &FilesCheck, paths: &[String]) -> Vec<Finding> {

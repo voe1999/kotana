@@ -1,0 +1,19 @@
+message = "Write Redux with Redux Toolkit, not by hand: createSlice owns a part of the state and its reducers, configureStore makes the one store, createAsyncThunk or RTK Query fetches, listener middleware reacts to actions, and components read with useSelector and dispatch with useDispatch from react-redux. No hand-written reducer function, switch on action.type, createStore, store made with useSyncExternalStore, or import from redux itself."
+include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
+
+[pattern]
+regex = '''\bswitch\s*\(\s*action\.type\s*\)|\bfunction\s+\w*[rR]educer\s*[<(]|\b(?:const|let|var)\s+\w*[rR]educer\s*(?::[^=\n]*)?=\s*(?:<[^>\n]*>\s*)?\(|\b(?:legacy_)?createStore\s*\(|\buseSyncExternalStore\s*\(|(?:\bfrom|\bimport|\brequire\s*\()\s*['"]redux['"]'''
+
+[[example]]
+lang = "ts"
+bad = [
+  "export function notesReducer(state: State = initial, action: Action): State {\n  return state;\n}",
+  "const reducer = (state: State, action: Action) => {\n  switch (action.type) {\n    default:\n      return state;\n  }\n};",
+  "import { createStore } from \"redux\";\nconst store = createStore(reducer);",
+  "const query = useSyncExternalStore(notesStore.subscribe, () => notesStore.get().query);",
+]
+good = [
+  "const notes = createSlice({ name: \"notes\", initialState, reducers: { cleared: () => initialState } });\nexport const store = configureStore({ reducer: { notes: notes.reducer } });",
+  "export const notesReducer = notes.reducer;",
+  "const rootReducer = combineReducers({ notes: notes.reducer });",
+]
