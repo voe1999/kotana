@@ -232,7 +232,16 @@ fn check_pattern(rule: &Rule, pattern: &PatternCheck, file: &SourceFile, tree: O
     let tree = rewritten.as_ref().or(tree);
     let skipped = comment_ranges(pattern, tree);
     let root = tree.map(|tree| tree.root());
-    let mut starts = match_starts(pattern, file, root.as_ref(), &skipped);
+    let mut starts: Vec<usize> = match_ranges(pattern, file, root.as_ref(), &skipped)
+        .into_iter()
+        .filter(|found| {
+            pattern
+                .unless
+                .as_ref()
+                .is_none_or(|unless| !unless.is_match(&lines_spanned(&file.text, found, &skipped)))
+        })
+        .map(|found| found.start)
+        .collect();
     if let Some(within) = &pattern.within {
         let (Some(root), Some(language)) = (root.as_ref(), file.language) else {
             return Vec::new();
@@ -299,7 +308,7 @@ fn check_required(rule: &Rule, pattern: &PatternCheck, file: &SourceFile, tree: 
     skipped.extend(tree.map(string_texts).unwrap_or_default());
     let Some(within) = &pattern.within else {
         let root = tree.map(|tree| tree.root());
-        if !match_starts(pattern, file, root.as_ref(), &skipped).is_empty() {
+        if !match_ranges(pattern, file, root.as_ref(), &skipped).is_empty() {
             return Vec::new();
         }
         return vec![Finding {
@@ -324,7 +333,7 @@ fn check_required(rule: &Rule, pattern: &PatternCheck, file: &SourceFile, tree: 
     found
         .iter()
         .filter(|item| marked(within, item))
-        .filter(|item| match_starts(pattern, file, Some(item), &skipped).is_empty())
+        .filter(|item| match_ranges(pattern, file, Some(item), &skipped).is_empty())
         .map(|item| {
             let message = format!(
                 "nothing in this `{}` matches `{}`. {}",
@@ -357,12 +366,12 @@ fn head_with_attributes(item: &SyntaxNode) -> String {
     parts.join("\n")
 }
 
-fn match_starts(
+fn match_ranges(
     pattern: &PatternCheck,
     file: &SourceFile,
     node: Option<&SyntaxNode>,
     skipped: &[Range<usize>],
-) -> Vec<usize> {
+) -> Vec<Range<usize>> {
     match &pattern.matcher {
         PatternMatcher::Syntax(compiled) => {
             let (Some(node), Some(language)) = (node, file.language) else {
@@ -371,19 +380,39 @@ fn match_starts(
             let Some((_, matcher)) = compiled.iter().find(|(candidate, _)| *candidate == language) else {
                 return Vec::new();
             };
-            node.find_all(matcher)
-                .map(|found| found.get_node().range().start)
-                .collect()
+            node.find_all(matcher).map(|found| found.get_node().range()).collect()
         }
         PatternMatcher::Text(regex) => {
             let range = node.map_or(0..file.text.len(), |node| node.range());
             regex
                 .find_iter(&file.text[range.clone()])
-                .map(|found| range.start + found.start())
-                .filter(|start| !skipped.iter().any(|skip| skip.contains(start)))
+                .map(|found| range.start + found.start()..range.start + found.end())
+                .filter(|found| !skipped.iter().any(|skip| skip.contains(&found.start)))
                 .collect()
         }
     }
+}
+
+fn lines_spanned(text: &str, found: &Range<usize>, skipped: &[Range<usize>]) -> String {
+    let end = if found.end > found.start && text[..found.end].ends_with('\n') {
+        found.end - 1
+    } else {
+        found.end
+    };
+    let first = text[..found.start].rfind('\n').map_or(0, |newline| newline + 1);
+    let last = text[end..].find('\n').map_or(text.len(), |newline| end + newline);
+    let mut lines = text.as_bytes()[first..last].to_vec();
+    for skip in skipped {
+        let (start, stop) = (skip.start.max(first), skip.end.min(last));
+        if start < stop {
+            for byte in &mut lines[start - first..stop - first] {
+                if *byte != b'\n' {
+                    *byte = b' ';
+                }
+            }
+        }
+    }
+    String::from_utf8_lossy(&lines).into_owned()
 }
 
 fn lines_of(file: &SourceFile, starts: &[usize]) -> Vec<usize> {

@@ -36,7 +36,7 @@ Releases follow semantic versioning, and each one's notes are on the GitHub rele
      - `swift-async-not-callbacks`, `swift-timers-as-tasks` and `swift-no-combine` replace completion handlers, timers and `asyncAfter`, and Combine with async functions, tasks and async sequences.
      - `swift-notifications-as-sequences` reads notifications as async sequences from iOS 15 and macOS 12, and `swift-task-sleep-for` sleeps for a `Duration`.
    - Swift state, which all lives in one store (see "State"):
-     - `swift-views-hold-no-state` bans `@State`, `@Binding`, `@Bindable`, `@AppStorage`, `@SceneStorage`, `@GestureState`, `@Query` and fetch requests in SwiftUI, and `swift-uikit-views-hold-no-state` bans stored `var`s, property observers and delegates in UIKit and AppKit views, view controllers and cells. Both apply where the deployment target has Observation, iOS 17 or macOS 14 and later.
+     - `swift-views-hold-no-state` bans `@State`, `@Binding`, `@Bindable`, `@AppStorage`, `@SceneStorage`, `@GestureState`, `@Query` and fetch requests in SwiftUI, and `swift-uikit-views-hold-no-state` bans stored `var`s, property observers and delegates in UIKit and AppKit views, view controllers and cells, except a `var` holding a framework object the view owns, declared with its type or built in place (a subview, child controller, layer, constraint, layout guide, data source, gesture recognizer, control, interaction, bar item, menu, animator, UIKit configuration, `@IBOutlet`, or AVFoundation or WebKit object), an `override var` that observes a property the framework sets, and the `UITextInputTraits` a text input view declares. Callbacks, observation tokens, tasks and values stay banned; a reusable view takes `let send: (Action) -> Void` instead of a delegate. Both apply where the deployment target has Observation, iOS 17 or macOS 14 and later.
      - `swift-state-in-the-store` keeps app state in KotanaObservable's `Store`: it bans `@Observable`, `ObservableObject`, `@Published`, `@StateObject`, `@ObservedObject`, `@EnvironmentObject`, `ObservationRegistrar` and hand-written `Observable` conformances, where the deployment target is iOS 17 or macOS 14 and later.
      - `swift-reducers-are-pure` keeps a `func reduce` from awaiting, starting tasks, reading the clock, making ids or random numbers, doing I/O, logging or sending.
      - `swift-render-methods-have-no-effects` keeps `updateProperties()`, `updateConfiguration(using:)`, `draw(_:)` and `updateLayer()` to setting properties, and `swift-layout-methods-have-no-effects` lets the layout methods send a new size but not start tasks, await or dispatch.
@@ -125,8 +125,20 @@ func reduce(_ state: inout AppState, _ action: Action) -> [Effect] {
 - `@Mirrored` gives the struct an observable mirror, `store.state`, with one tracked, read-only property per field. `send(_:)` reduces a copy of the state, then writes into the mirror only the fields whose values changed, so a view or a UIKit method is updated only when a value it read has changed. An action that changes nothing updates nothing.
 - Every field needs a written type. A field whose type is itself `@Mirrored`, or an optional of one, is marked `@Nested` and gets its own mirror, so its fields are tracked one by one. Rows of `@Mirrored` values live in a `Rows`, also marked `@Nested`: `store.state.notes.all` changes only when rows are added, removed or moved, and each row's mirror only when that row changes. Leaving out `@Nested`, or keeping such values in an array or dictionary, is a deprecation warning that names the fix, and so a build error under `swift-warnings-are-errors`.
 - A view takes `@Environment(AppStore.self) private var store`, reads `store.state`, and passes a row's mirror, such as `RowView(note: note)`, to the view that shows it. A control's binding is `store.binding(\.query, send: Action.queryChanged)`, built in the view that shows the control, since making it reads the field. `@FocusState` is the one wrapper left, as SwiftUI offers focus no other way; mirror it into the store.
-- A UIKit view controller keeps its subviews in `let`, sends an action from each control's handler, and sets its views from `store.state` in `updateProperties()` (iOS 26), where UIKit tracks what it reads and calls it again when that changes. On iOS 18 it reads in `viewWillLayoutSubviews()` with `UIObservationTrackingEnabled` set in the Info.plist, and on iOS 17 in `withObservationTracking(_:onChange:)`, which it calls again from `onChange`.
-- The time, a new id or a random value enters the reducer through an action. The effects, run by the store, do the I/O and answer with actions. Code that is not a view reads the current value from `store.value`, or a stream of changes from `Observations { store.state.query }`.
+- A UIKit view controller keeps its subviews in `let`, or in a `var` when it replaces them, such as a web view built when a page opens, sends an action from each control's handler, and sets its views from `store.state` in `updateProperties()` (iOS 26), where UIKit tracks what it reads and calls it again when that changes. On iOS 18 it reads in `viewWillLayoutSubviews()` with `UIObservationTrackingEnabled` set in the Info.plist, and on iOS 17 in `withObservationTracking(_:onChange:)`, which it calls again from `onChange`.
+- The time, a new id or a random value enters the reducer through an action. The effects, run by the store, do the I/O and answer with actions. `run:` answers each effect with at most one action. `effects:` gets each effect with a `send`, and calls `await send(action)` as often as it needs, for a streamed response, progress, a subscription or a timer:
+
+  ```swift
+  let store = Store(Chat(), reduce: reduce, effects: { effect, send in
+      guard case .ask(let prompt) = effect else { return }
+      for await token in model.answer(prompt) {
+          await send(.token(token))
+      }
+  })
+  ```
+
+  Each effect runs in a task the store owns, and a stopped effect's later sends are dropped. With `Effect` as `Keyed<Work, Key>` and `keyed:`, the reducer says how long work lives: `.run(work)` runs alongside the rest, `.replace(work, key:)` stops the running work with that key and starts once it has finished, `.keep(work, key:)` starts only when nothing with that key runs, and `.stop(key)` stops it, so the reducer stops a download or a subscription by returning a value. The store stops its effects when it goes away.
+- Code that is not a view reads the current value from `store.value`, or, from iOS 26 and macOS 26, a stream of changes from `Observations { store.state.query }`.
 - On the web, the store is Redux Toolkit's: `createSlice` for each part of the state, `configureStore` for the one store, `prepare` callbacks for ids and times, `createAsyncThunk` or RTK Query for server data, listener middleware for reactions, and `useSelector` and `useDispatch` in components. Forms and machines are slice state too.
 
 ## Commands
@@ -285,18 +297,20 @@ within = "function_declaration"
 marker = '^[^{]*\bfunc\s+reduce\b'
 ```
 
-and this bans a stored `var` declared in an `@Observable` class's body, but not a local `var` in one of its methods or a property of a type nested in it:
+and this bans a stored `var` declared in a view controller's body, but not a local `var` in one of its methods or a property of a type nested in it:
 
 ```toml
 [pattern]
 regex = '(?m)^[ \t]*var\b'
 lang = "swift"
 within = "class_declaration"
-marker = '@Observable\b'
+marker = '\bclass\s+\w+\s*:\s*UIViewController\b'
 outside = ["function_declaration", "init_declaration", "lambda_literal", "class_declaration"]
 ```
 
 A match that starts where an item starts, such as a `func` at the start of a method, is outside that item. `outside_marker` narrows `outside` to the items whose head matches it, so `outside = ["method_definition", "pair"]` with `outside_marker = '^prepare\b'` lets a Redux Toolkit `prepare` callback inside `reducers` make ids.
+
+`unless` states the exceptions a `regex` cannot, since it has no lookahead: a match is dropped when the lines it spans also match `unless`. With `regex = '(?m)^[ \t]*var[ \t]+\w+'`, `unless = '^[^:=]*:[ \t]*[A-Z]\w*View\??[ \t]*$'` lets `var header: HeaderView?` through and still reports `var count = 0`. `unless` reads whole lines, from the start of the line where the match starts to the end of the line where it ends; a match ending in a newline does not reach the next line. Skipped comments are blanked first, so a comment cannot carry the exception. Anchor `unless` with `^` and `$`, and spell out what must follow the exempt text, or other code on the line slips through with it. Every match on a line that matches `unless` is dropped. `unless` belongs to `[pattern]`.
 
 A `syntax` pattern for `ts` also matches `.tsx` files. A `regex` skips matches inside comments unless `in_comments = true`, and with `include = ["**/*"]` it checks any text file, not only code. `in_comments = "only"` reads only comments in code files, and other text files such as Markdown whole, for a rule about prose: a word that belongs in an import path or a string, such as `playwright-core`, is reported only where it is written as prose.
 

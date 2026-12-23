@@ -197,6 +197,7 @@ pub(crate) struct PatternCheck {
     pub in_comments: CommentReading,
     pub macro_calls: MacroCalls,
     pub within: Option<Within>,
+    pub unless: Option<Regex>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

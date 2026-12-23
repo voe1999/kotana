@@ -21,6 +21,7 @@ pub(crate) struct PatternFile {
     outside: Option<Vec<String>>,
     outside_marker: Option<String>,
     selector: Option<String>,
+    unless: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -121,6 +122,10 @@ pub(crate) fn compile_pattern(pattern: PatternFile, table: &str) -> Result<Patte
             })
         }
     };
+    if pattern.unless.is_some() && table != "[pattern]" {
+        bail!("`unless` belongs to [pattern]");
+    }
+    let unless = pattern.unless.as_deref().map(Regex::new).transpose()?;
     let in_comments = comment_reading(pattern.in_comments, &matcher)?;
     Ok(PatternCheck {
         source,
@@ -128,6 +133,7 @@ pub(crate) fn compile_pattern(pattern: PatternFile, table: &str) -> Result<Patte
         in_comments,
         macro_calls,
         within,
+        unless,
     })
 }
 

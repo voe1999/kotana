@@ -201,3 +201,146 @@ good = "const s = { reducers: { added: { reducer(state, action) { state.id = act
         outcome.stderr
     );
 }
+
+#[test]
+fn unless_drops_a_match_whose_lines_also_match_it() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "stored",
+            r#"
+message = "A view keeps no stored var."
+[pattern]
+regex = '(?m)^[ \t]*var[ \t]+\w+(?:[^{\n]*\{\s*didSet\b)?'
+unless = ':[ \t]*[A-Z]\w*View\b'
+[[example]]
+lang = "swift"
+bad = "var count = 0"
+good = "var header: HeaderView?"
+"#,
+        )
+        .write(
+            "Sources/App/Card.swift",
+            "var count = 0\nvar header: HeaderView?\nvar title: String {\n  didSet { render() }\n}\nvar body: BodyView {\n  didSet { render() }\n}\n",
+        );
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(
+        outcome.findings_of("stored"),
+        [
+            "Sources/App/Card.swift:1: [stored] A view keeps no stored var.",
+            "Sources/App/Card.swift:3: [stored] A view keeps no stored var.",
+        ],
+        "{}{}",
+        outcome.stdout,
+        outcome.stderr
+    );
+}
+
+#[test]
+fn unless_belongs_to_pattern() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "documented",
+            "message = \"Say who calls it.\"\n[required]\nregex = 'caller'\nunless = 'x'\nlang = \"swift\"\nwithin = \"function_declaration\"\n",
+        )
+        .write("Sources/App/Job.swift", "func run() {}\n");
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+    assert!(
+        outcome.stderr.contains("`unless` belongs to [pattern]"),
+        "{}",
+        outcome.stderr
+    );
+}
+
+#[test]
+fn unless_reads_whole_lines_without_comments_or_the_next_line() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "commented",
+            r#"
+message = "A view keeps no stored var."
+include = ["Sources/Commented/**"]
+[pattern]
+regex = '(?m)^[ \t]*var[ \t]+\w+'
+unless = ':[ \t]*[A-Z]\w*View\b'
+lang = "swift"
+[[example]]
+lang = "swift"
+bad = "var count = 0 // : HeaderView"
+good = "var header: HeaderView?"
+"#,
+        )
+        .rule(
+            "newline",
+            r#"
+message = "No var."
+include = ["Sources/Newline/**"]
+[pattern]
+regex = '(?m)^var[^\n]*\n'
+unless = 'HeaderView'
+[[example]]
+lang = "swift"
+bad = "var count = 0\nlet header: HeaderView\n"
+good = "var header: HeaderView\n"
+"#,
+        )
+        .rule(
+            "midline",
+            r#"
+message = "No count."
+include = ["Sources/Midline/**"]
+[pattern]
+regex = '\bcount\b'
+unless = '^let\b'
+[[example]]
+lang = "swift"
+bad = "var count = 0"
+good = "let count = 0"
+"#,
+        )
+        .rule(
+            "printed",
+            r#"
+message = "No print."
+include = ["Sources/Printed/**"]
+[pattern]
+syntax = "print($A)"
+unless = '\bdebug\b'
+lang = "swift"
+within = "function_declaration"
+marker = '\bfunc\s+render\b'
+[[example]]
+lang = "swift"
+bad = "func render() { print(1) }"
+good = "func render() { print(debug) }"
+"#,
+        )
+        .write(
+            "Sources/Commented/Card.swift",
+            "var count = 0 // : HeaderView\nvar header: HeaderView?\nvar title = \"\" /* : HeaderView */\n",
+        )
+        .write(
+            "Sources/Newline/Card.swift",
+            "var count = 0\nlet header: HeaderView\nvar header: HeaderView\n",
+        )
+        .write("Sources/Midline/Card.swift", "var count = 0\nlet count = 1\n")
+        .write(
+            "Sources/Printed/Card.swift",
+            "func render() {\n  print(1)\n  print(debug)\n}\nfunc load() {\n  print(2)\n}\n",
+        );
+    let outcome = fixture.kotana(&["check"]);
+    let found = |rule| outcome.findings_of(rule).join("\n");
+    assert_eq!(
+        found("commented"),
+        "Sources/Commented/Card.swift:1: [commented] A view keeps no stored var.\nSources/Commented/Card.swift:3: [commented] A view keeps no stored var.",
+        "{}{}",
+        outcome.stdout,
+        outcome.stderr
+    );
+    assert_eq!(found("newline"), "Sources/Newline/Card.swift:1: [newline] No var.");
+    assert_eq!(found("midline"), "Sources/Midline/Card.swift:1: [midline] No count.");
+    assert_eq!(found("printed"), "Sources/Printed/Card.swift:2: [printed] No print.");
+}
