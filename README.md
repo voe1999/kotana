@@ -100,13 +100,15 @@ func reduce(_ state: inout AppState, _ action: Action) -> [Effect] {
   }
 
   func send(_ action: Action) {
-    let effects = reduce(&state, action)
+    var next = state
+    let effects = reduce(&next, action)
+    state = next
     let run = self.run
     for effect in effects { perform(effect, with: run) }
   }
 
   private func perform(_ effect: Effect, with run: @escaping @Sendable (Effect) async -> Action?) {
-    Task { if let next = await run(effect) { send(next) } }
+    Task { if let action = await run(effect) { send(action) } }
   }
 }
 ```
@@ -114,7 +116,7 @@ func reduce(_ state: inout AppState, _ action: Action) -> [Effect] {
 - The app's root keeps the store in a `let` and passes it down with `.environment(store)`. A SwiftUI view reads `store.state` and builds a control's binding from the store: `Binding(get: { store.state.query }, set: { store.send(.queryChanged($0)) })`. `@FocusState` is the one wrapper left, as SwiftUI offers focus no other way; mirror it into the store.
 - A UIKit view controller keeps its subviews in `let`, sends an action from each control's handler, and sets its views from `store.state` in `updateProperties()` (iOS 26), where UIKit tracks what it reads and calls it again when that changes. On iOS 18 it reads in `viewWillLayoutSubviews()` with `UIObservationTrackingEnabled` set in the Info.plist, and on iOS 17 in `withObservationTracking(_:onChange:)`, which it calls again from `onChange`.
 - The time, a new id or a random value enters the reducer through an action; the effects, run by the store, do the I/O and answer with actions.
-- `@Observable` tracks `state` as one property, so a view that reads any of it is updated on every change. Split a large app into one store per feature, and set a UIKit property only when its value differs.
+- `@Observable` tracks `state` as one property, so a view that reads any of it is updated whenever any of it changes. `send(_:)` reduces a copy and assigns it back, because the setter skips a value equal to the old one: with an `Equatable` state, an action that changes nothing updates no view. Passing `state` itself to `reduce` would update every view on every action. Split a large app into one store per feature, and set a UIKit property only when its value differs.
 - On the web, the store is Redux Toolkit's: `createSlice` for each part of the state, `configureStore` for the one store, `prepare` callbacks for ids and times, `createAsyncThunk` or RTK Query for server data, listener middleware for reactions, and `useSelector` and `useDispatch` in components. Forms and machines are slice state too.
 
 ## Commands

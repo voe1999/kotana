@@ -1,8 +1,8 @@
-message = "A store changes its state only by passing it to the reducer, `let effects = reduce(&state, action)`, in send(_:). Set the starting state in init; every later change is an action the reducer handles."
+message = "A store changes its state only through the reducer, on a copy, in send(_:): `var next = state`, `let effects = reduce(&next, action)`, `state = next`. Assigning the copy skips an equal value, so with an Equatable state an action that changes nothing notifies no one; passing `state` itself inout notifies every observer on every action. Set the starting state in init; every later change is an action the reducer handles."
 include = ["**/*.swift"]
 
 [pattern]
-regex = '(?m)(?:^|[;{])[ \t]*(?:self[ \t]*\.[ \t]*)?state(?:[ \t]*\.[ \t]*\w+|[ \t]*\[[^\]\n]*\]|[?!])*[ \t]*(?:(?:[-+*/%&|^]|<<|>>|\?\?)?=(?:[^=]|$)|\.[ \t]*(?:append|insert|remove\w*|toggle|sort|reverse|merge|update\w*|form\w+|subtract|swapAt|popLast|move)[ \t]*\()'
+regex = '(?m)(?:^|[;{])[ \t]*(?:(?:self[ \t]*\.[ \t]*)?state|next)(?:(?:[ \t]*\.[ \t]*\w+|[ \t]*\[[^\]\n]*\]|[?!])+[ \t]*(?:[-+*/%&|^]|<<|>>|\?\?)?=(?:[^=]|$)|(?:[ \t]*\.[ \t]*\w+|[ \t]*\[[^\]\n]*\]|[?!])*[ \t]*(?:(?:[-+*/%&|^]|<<|>>|\?\?)=|\.[ \t]*(?:append|insert|remove\w*|toggle|sort|reverse|merge|update\w*|form\w+|subtract|swapAt|popLast|move)[ \t]*\())|(?:^|[;{])[ \t]*(?:self[ \t]*\.[ \t]*)?state[ \t]*=[ \t]*(?:[^n \t=]|n(?:[^e]|e(?:[^x]|x(?:[^t]|t[ \t]*[^ \t\n;}])))|$)|(?:^|[;{])[ \t]*next[ \t]*=(?:[^=]|$)|(?:^|[^&])&[ \t]*(?:self[ \t]*\.[ \t]*)?state\b|\b(?:var|let)[ \t]+next\b[^=\n]*=[ \t]*(?:[^s \t\n]|s(?:[^t]|t(?:[^a]|a(?:[^t]|t(?:[^e]|e[ \t]*[^ \t\n;}])))))'
 lang = "swift"
 within = "class_declaration"
 marker = '@Observable\b'
@@ -14,7 +14,11 @@ bad = [
   "@Observable final class Library {\n  private(set) var state: State\n  init(state: State) { self.state = state }\n  func send(_ action: Action) {\n    state.isLoading = true\n  }\n}",
   "@Observable final class Library {\n  private(set) var state = State()\n  func send(_ action: Action) {\n    Task { self.state.books.append(Book()) }\n  }\n}",
   "@Observable final class Library {\n  private(set) var state = State()\n  func send(_ action: Action) { state = State() }\n}",
+  "@Observable final class Library {\n  private(set) var state = State()\n  func send(_ action: Action) {\n    let effects = reduce(&state, action)\n  }\n}",
+  "@Observable final class Library {\n  private(set) var state = State()\n  func send(_ action: Action) {\n    var next = state\n    next.isLoading = true\n    state = next\n  }\n}",
+  "@Observable final class Library {\n  private(set) var state = State()\n  func send(_ action: Action) {\n    let next = State()\n    state = next\n  }\n}",
+  "@Observable final class Library {\n  private(set) var state = State()\n  func send(_ action: Action) {\n    var next = state\n    let effects = reduce(&next, action)\n    state = next.reset()\n  }\n}",
 ]
 good = [
-  "@Observable final class Library {\n  private(set) var state: State\n  init(state: State) { self.state = state }\n  func send(_ action: Action) {\n    let effects = reduce(&state, action)\n    if state.books.count == 0 { return }\n    let state = effects.count\n  }\n}",
+  "@Observable final class Library {\n  private(set) var state: State\n  init(state: State) { self.state = state }\n  func send(_ action: Action) {\n    var next = state\n    let effects = reduce(&next, action)\n    state = next\n    if state.books.count == 0 { return }\n    let state = effects.count\n  }\n}",
 ]

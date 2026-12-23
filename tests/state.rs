@@ -59,7 +59,9 @@ const STORE: &str = r#"@MainActor @Observable final class Store {
   }
 
   func send(_ action: Action) {
-    let effects = reduce(&state, action)
+    var next = state
+    let effects = reduce(&next, action)
+    state = next
     let run = self.run
     for effect in effects {
       perform(effect, with: run)
@@ -67,7 +69,7 @@ const STORE: &str = r#"@MainActor @Observable final class Store {
   }
 
   private func perform(_ effect: Effect, with run: @escaping @Sendable (Effect) async -> Action?) {
-    Task { if let next = await run(effect) { send(next) } }
+    Task { if let action = await run(effect) { send(action) } }
   }
 }
 "#;
@@ -194,8 +196,8 @@ fn state_kept_outside_the_store_or_changed_outside_the_reducer_is_reported() {
             &STORE
                 .replace("  private let run:", "  var isBusy = false\n  private let run:")
                 .replace(
-                    "    let effects = reduce(&state, action)",
-                    "    state.query = \"\"\n    let effects = reduce(&state, action)",
+                    "    let effects = reduce(&next, action)",
+                    "    state.query = \"\"\n    let effects = reduce(&next, action)",
                 ),
         )
         .write(
@@ -245,7 +247,7 @@ fn state_kept_outside_the_store_or_changed_outside_the_reducer_is_reported() {
         state_findings(&outcome),
         [
             "Sources/App/Logic.swift:24 swift-reducers-are-pure",
-            "Sources/App/Store.swift:12 swift-store-changes-state-in-reduce",
+            "Sources/App/Store.swift:13 swift-store-changes-state-in-reduce",
             "Sources/App/Store.swift:3 swift-store-exposes-state-and-send",
             "Sources/App/Views.swift:17 swift-uikit-views-hold-no-state",
             "Sources/App/Views.swift:34 swift-layout-methods-have-no-effects",

@@ -2,7 +2,7 @@ message = "All state lives in the store, component state included: a component r
 include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
 
 [pattern]
-regex = '\buse(?:State|Reducer|ActionState|Optimistic)\s*[<(]|\bthis\.setState\s*\(|\bthis\.state\s*='
+regex = '\buse(?:State|Reducer|ActionState|Optimistic)\s*[<(]|\bthis\.setState\s*\('
 
 [[example]]
 lang = "tsx"
@@ -14,4 +14,5 @@ bad = [
 good = [
   "function Search() {\n  const query = useSelector(selectQuery);\n  const dispatch = useDispatch();\n  return <input value={query} onChange={(event) => dispatch(queryChanged(event.target.value))} />;\n}",
   "const field = useRef<HTMLInputElement>(null);",
+  "class Runner {\n  state: Session | null = null\n  setup(state: Session) { this.state = state }\n  check() { if (this.state === null) throw new Error(\"no session\") }\n}",
 ]

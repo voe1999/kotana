@@ -17,6 +17,6 @@ bad = [
   "@Observable final class Library {\n  private(set) var state = State()\n  var count: Int { state.books.count }\n}",
 ]
 good = [
-  "@MainActor @Observable final class Library {\n  private(set) var state: State\n  private let run: (Effect) async -> Action?\n  private var running: [Task<Void, Never>] = []\n  struct Snapshot { var books: [Book] }\n  init(state: State, run: @escaping (Effect) async -> Action?) {\n    var copy = state\n    self.state = copy\n    self.run = run\n  }\n  func send(_ action: Action) {\n    var pending = reduce(&state, action)\n    pending.removeAll { $0 == .none }\n  }\n  private func perform(_ effect: Effect) {}\n}",
+  "@MainActor @Observable final class Library {\n  private(set) var state: State\n  private let run: (Effect) async -> Action?\n  private var running: [Task<Void, Never>] = []\n  struct Snapshot { var books: [Book] }\n  init(state: State, run: @escaping (Effect) async -> Action?) {\n    var copy = state\n    self.state = copy\n    self.run = run\n  }\n  func send(_ action: Action) {\n    var next = state\n    var pending = reduce(&next, action)\n    state = next\n    pending.removeAll { $0 == .none }\n  }\n  private func perform(_ effect: Effect) {}\n}",
   "final class Cache {\n  var entries: [String: Data] = [:]\n  func clear() { entries = [:] }\n}",
 ]
