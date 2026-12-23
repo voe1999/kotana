@@ -1,0 +1,21 @@
+message = "App state is one @Mirrored struct in KotanaObservable's Store, `let store = Store(AppState(), reduce: reduce, run: Effects.live)`: views read store.state, whose mirror updates a view only when a field it read has changed, and change it with store.send(_:). Mark a field whose type is @Mirrored, or a Rows of @Mirrored rows, with @Nested. No @Observable, ObservableObject or hand-written Observable type of your own; code that needs a stream of changes reads Observations over store.state."
+include = ["**/*.swift"]
+deployment_target = { iOS = "17.0", macOS = "14.0", tvOS = "17.0", watchOS = "10.0", visionOS = "1.0", macCatalyst = "17.0" }
+
+[pattern]
+regex = '@Observable\b|\bObservableObject\b|@Published\b|@StateObject\b|@ObservedObject\b|@EnvironmentObject\b|\bObservationRegistrar\b|@ObservationTracked\b|@ObservationIgnored\b|\b(?:class|struct|enum|actor|extension)[ \t]+[\w.]+(?:<[^>\n]*>)?[ \t]*:[^{\n]*\bObservable\b'
+
+[[example]]
+lang = "swift"
+bad = [
+  "@Observable final class Library {\n  var books: [Book] = []\n}",
+  "final class Library: ObservableObject {\n  @Published var books: [Book] = []\n}",
+  "struct Shelf: View {\n  @StateObject private var library = Library()\n  var body: some View { Text(\"\") }\n}",
+  "final class Library: Observable {\n  private let registrar = ObservationRegistrar()\n}",
+  "extension Library: Sendable, Observable {}",
+]
+good = [
+  "@Mirrored\nstruct Library: Equatable {\n  var query: String = \"\"\n  @Nested var books: Rows<Book> = Rows()\n}",
+  "@main struct LibraryApp: App {\n  let store = Store(Library(), reduce: reduce, run: Effects.live)\n  var body: some Scene { WindowGroup { Shelf().environment(store) } }\n}",
+  "for await query in Observations({ store.state.query }) { print(query) }",
+]

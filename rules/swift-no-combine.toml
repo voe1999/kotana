@@ -1,4 +1,4 @@
-message = "Don't use Combine: model state with @Observable, read changes with Observations or an async sequence, and send values through an AsyncStream made by AsyncStream.makeStream(of:). Combine subscriptions run outside Swift's concurrency checking."
+message = "Don't use Combine: keep state in the store, read store.state, read changes with Observations or an async sequence, and send values through an AsyncStream made by AsyncStream.makeStream(of:). Combine subscriptions run outside Swift's concurrency checking."
 include = ["**/*.swift"]
 
 [pattern]

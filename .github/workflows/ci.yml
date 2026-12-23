@@ -23,3 +23,10 @@ jobs:
       - name: kotana checks itself
         run: cargo run --locked -- check
       - uses: EmbarkStudios/cargo-deny-action@v2
+
+  swift:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift test

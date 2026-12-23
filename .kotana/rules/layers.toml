@@ -2,12 +2,15 @@ message = "Modules depend downward only: a module may use the modules in the lay
 
 [layers]
 order = [
+  "KotanaObservableMacros",
+  "KotanaObservable",
   "source",
   ["readers", "findings"],
   ["rules", "outline"],
   "checks",
   "run",
   "cli",
+  "kotana",
 ]
 siblings = "forbidden"
 unlisted = "error"

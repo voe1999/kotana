@@ -4,8 +4,7 @@ use fixture::*;
 
 const STATE_RULES: &[&str] = &[
     "swift-views-hold-no-state",
-    "swift-store-exposes-state-and-send",
-    "swift-store-changes-state-in-reduce",
+    "swift-state-in-the-store",
     "swift-reducers-are-pure",
     "swift-layout-methods-have-no-effects",
     "swift-uikit-views-hold-no-state",
@@ -16,12 +15,37 @@ const STATE_RULES: &[&str] = &[
     "ts-redux-with-toolkit",
 ];
 
-const PACKAGE: &str = "// swift-tools-version: 6.2\nlet package = Package(name: \"App\", platforms: [.iOS(.v26), .macOS(.v26)], swiftSettings: [.treatAllWarnings(as: .error)])\n";
+const PACKAGE: &str = r#"// swift-tools-version: 6.2
+import PackageDescription
 
-const LOGIC: &str = r#"struct AppState: Equatable, Sendable {
-  var query = ""
-  var notes: [Note] = []
-  var width = 0.0
+let package = Package(
+  name: "App",
+  platforms: [.iOS(.v26), .macOS(.v26)],
+  dependencies: [.package(url: "https://github.com/voe1999/kotana", from: "1.3.0")],
+  targets: [
+    .executableTarget(
+      name: "App",
+      dependencies: [.product(name: "KotanaObservable", package: "kotana")],
+      swiftSettings: [.treatAllWarnings(as: .error)]
+    )
+  ],
+  swiftLanguageModes: [.v6]
+)
+"#;
+
+const LOGIC: &str = r#"import KotanaObservable
+
+@Mirrored
+struct Note: Identifiable, Sendable {
+  var id: Int
+  var title: String
+}
+
+@Mirrored
+struct AppState: Sendable {
+  var query: String = ""
+  @Nested var notes: Rows<Note> = Rows()
+  var width: Double = 0
 }
 
 enum Action: Sendable {
@@ -34,63 +58,53 @@ enum Effect: Sendable, Equatable {
   case search(String)
 }
 
+typealias AppStore = Store<AppState, Action, Effect>
+
 func reduce(_ state: inout AppState, _ action: Action) -> [Effect] {
   switch action {
   case .queryChanged(let query):
     state.query = query
     return [.search(query)]
   case .loaded(let notes):
-    state.notes = notes
+    state.notes = Rows(notes)
     return []
   case .resized(let width):
     state.width = width
     return []
   }
 }
-"#;
 
-const STORE: &str = r#"@MainActor @Observable final class Store {
-  private(set) var state: AppState
-  private let run: @Sendable (Effect) async -> Action?
-
-  init(state: AppState, run: @escaping @Sendable (Effect) async -> Action?) {
-    self.state = state
-    self.run = run
-  }
-
-  func send(_ action: Action) {
-    var next = state
-    let effects = reduce(&next, action)
-    state = next
-    let run = self.run
-    for effect in effects {
-      perform(effect, with: run)
+enum Effects {
+  static let live: @Sendable (Effect) async -> Action? = { effect in
+    switch effect {
+    case .search(let query):
+      return .loaded([Note(id: 1, title: query)])
     }
-  }
-
-  private func perform(_ effect: Effect, with run: @escaping @Sendable (Effect) async -> Action?) {
-    Task { if let action = await run(effect) { send(action) } }
   }
 }
 "#;
 
-const VIEWS: &str = r#"@main struct NotesApp: App {
-  let store = Store(state: AppState(), run: Effects.live)
+const VIEWS: &str = r#"import KotanaObservable
+import SwiftUI
+import UIKit
+
+@main struct NotesApp: App {
+  let store = AppStore(AppState(), reduce: reduce, run: Effects.live)
   var body: some Scene { WindowGroup { Search().environment(store) } }
 }
 
 struct Search: View {
-  @Environment(Store.self) private var store
+  @Environment(AppStore.self) private var store
   var body: some View {
-    TextField("Search", text: Binding(get: { store.state.query }, set: { store.send(.queryChanged($0)) }))
+    TextField("Search", text: store.binding(\.query, send: Action.queryChanged))
   }
 }
 
 final class SearchViewController: UIViewController {
-  private let store: Store
+  private let store: AppStore
   private let field = UITextField()
 
-  init(store: Store) {
+  init(store: AppStore) {
     self.store = store
     super.init(nibName: nil, bundle: nil)
   }
@@ -169,7 +183,6 @@ fn app(fixture: &Fixture) -> &Fixture {
     fixture
         .write("Package.swift", PACKAGE)
         .write("Sources/App/Logic.swift", LOGIC)
-        .write("Sources/App/Store.swift", STORE)
         .write("Sources/App/Views.swift", VIEWS)
         .write("web/src/notes.ts", WEB_SLICE)
         .write("web/src/Search.tsx", WEB_VIEW)
@@ -189,23 +202,21 @@ fn state_kept_outside_the_store_or_changed_outside_the_reducer_is_reported() {
     app(&fixture)
         .write(
             "Sources/App/Logic.swift",
-            &LOGIC.replace("state.notes = notes", "state.notes = notes\n    print(Date.now)"),
+            &LOGIC.replace(
+                "state.notes = Rows(notes)",
+                "state.notes = Rows(notes)\n    print(Date.now)",
+            ),
         )
         .write(
-            "Sources/App/Store.swift",
-            &STORE
-                .replace("  private let run:", "  var isBusy = false\n  private let run:")
-                .replace(
-                    "    let effects = reduce(&next, action)",
-                    "    state.query = \"\"\n    let effects = reduce(&next, action)",
-                ),
+            "Sources/App/Session.swift",
+            "import Observation\n\n@Observable final class Session {\n  var token = \"\"\n}\n",
         )
         .write(
             "Sources/App/Views.swift",
             &VIEWS
                 .replace(
-                    "  @Environment(Store.self) private var store\n",
-                    "  @Environment(Store.self) private var store\n  @State private var isEditing = false\n",
+                    "  @Environment(AppStore.self) private var store\n",
+                    "  @Environment(AppStore.self) private var store\n  @State private var isEditing = false\n",
                 )
                 .replace(
                     "  private let field = UITextField()\n",
@@ -246,13 +257,12 @@ fn state_kept_outside_the_store_or_changed_outside_the_reducer_is_reported() {
     assert_eq!(
         state_findings(&outcome),
         [
-            "Sources/App/Logic.swift:24 swift-reducers-are-pure",
-            "Sources/App/Store.swift:13 swift-store-changes-state-in-reduce",
-            "Sources/App/Store.swift:3 swift-store-exposes-state-and-send",
-            "Sources/App/Views.swift:17 swift-uikit-views-hold-no-state",
-            "Sources/App/Views.swift:34 swift-layout-methods-have-no-effects",
-            "Sources/App/Views.swift:39 swift-render-methods-have-no-effects",
-            "Sources/App/Views.swift:8 swift-views-hold-no-state",
+            "Sources/App/Logic.swift:35 swift-reducers-are-pure",
+            "Sources/App/Session.swift:3 swift-state-in-the-store",
+            "Sources/App/Views.swift:12 swift-views-hold-no-state",
+            "Sources/App/Views.swift:21 swift-uikit-views-hold-no-state",
+            "Sources/App/Views.swift:38 swift-layout-methods-have-no-effects",
+            "Sources/App/Views.swift:43 swift-render-methods-have-no-effects",
             "web/src/Search.tsx:6 ts-components-hold-no-state",
             "web/src/legacy.ts:1 ts-redux-with-toolkit",
             "web/src/notes.ts:9 ts-reducers-are-pure",
@@ -275,8 +285,8 @@ fn the_view_state_rules_wait_for_a_deployment_target_with_observation() {
             "Sources/App/Views.swift",
             &VIEWS
                 .replace(
-                    "  @Environment(Store.self) private var store\n",
-                    "  @Environment(Store.self) private var store\n  @State private var isEditing = false\n",
+                    "  @Environment(AppStore.self) private var store\n",
+                    "  @Environment(AppStore.self) private var store\n  @State private var isEditing = false\n",
                 )
                 .replace(
                     "  private let field = UITextField()\n",

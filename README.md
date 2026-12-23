@@ -34,10 +34,10 @@ Releases follow semantic versioning, and each one's notes are on the GitHub rele
      - `swift-no-mainactor-run`, `swift-no-assume-isolated`, `swift-isolation-not-threads` and `swift-no-main-queue` state isolation in the types, with `@MainActor` and isolated conformances, instead of hopping or checking at run time.
      - `swift-structured-tasks` bans a `Task` in `onAppear`, a `Task` per loop pass, a `Task` in `deinit` that captures `self`, a stream continuation carried out of its closure, and task priorities.
      - `swift-async-not-callbacks`, `swift-timers-as-tasks` and `swift-no-combine` replace completion handlers, timers and `asyncAfter`, and Combine with async functions, tasks and async sequences.
-     - `swift-observable-not-observableobject` uses `@Observable` where the deployment target is iOS 17 or macOS 14 and later, `swift-notifications-as-sequences` reads notifications as async sequences from iOS 15 and macOS 12, and `swift-task-sleep-for` sleeps for a `Duration`.
+     - `swift-notifications-as-sequences` reads notifications as async sequences from iOS 15 and macOS 12, and `swift-task-sleep-for` sleeps for a `Duration`.
    - Swift state, which all lives in one store (see "State"):
      - `swift-views-hold-no-state` bans `@State`, `@Binding`, `@Bindable`, `@AppStorage`, `@SceneStorage`, `@GestureState`, `@Query` and fetch requests in SwiftUI, and `swift-uikit-views-hold-no-state` bans stored `var`s, property observers and delegates in UIKit and AppKit views, view controllers and cells. Both apply where the deployment target has Observation, iOS 17 or macOS 14 and later.
-     - `swift-store-exposes-state-and-send` keeps an `@Observable` class to `private(set) var state` and `send(_:)`, and `swift-store-changes-state-in-reduce` lets it change `state` only through the reducer.
+     - `swift-state-in-the-store` keeps app state in KotanaObservable's `Store`: it bans `@Observable`, `ObservableObject`, `@Published`, `@StateObject`, `@ObservedObject`, `@EnvironmentObject`, `ObservationRegistrar` and hand-written `Observable` conformances, where the deployment target is iOS 17 or macOS 14 and later.
      - `swift-reducers-are-pure` keeps a `func reduce` from awaiting, starting tasks, reading the clock, making ids or random numbers, doing I/O, logging or sending.
      - `swift-render-methods-have-no-effects` keeps `updateProperties()`, `updateConfiguration(using:)`, `draw(_:)` and `updateLayer()` to setting properties, and `swift-layout-methods-have-no-effects` lets the layout methods send a new size but not start tasks, await or dispatch.
    - TypeScript: tests that assert (`ts-tests-assert`), and with Effect, typed errors (`ts-effect-typed-errors`). State, in one Redux Toolkit store: `ts-redux-with-toolkit` bans hand-written Redux (reducer functions, `switch (action.type)`, `createStore`, `useSyncExternalStore` stores, imports from `redux`), `ts-components-hold-no-state` bans `useState`, `useReducer`, `useActionState`, `useOptimistic` and class component state, `ts-state-lives-in-the-store` bans second homes for state (MobX, Valtio, Jotai, Recoil, Zustand, signals, other query caches, form libraries, state-machine actors), and `ts-reducers-are-pure` keeps a slice's `reducers` and `extraReducers`, and `createReducer`, free of effects, leaving ids and times to `prepare` and fetching to `createAsyncThunk`.
@@ -72,12 +72,35 @@ Releases follow semantic versioning, and each one's notes are on the GitHub rele
 
 ## State
 
-The built-in state rules hold every repository to one shape: all state, a text field's contents and whether a sheet is open included, lives in a store and changes only through a pure reducer.
+The built-in state rules hold every repository to one shape: all state, a text field's contents and whether a sheet is open included, lives in one store and changes only through a pure reducer.
+
+On the web the store is Redux Toolkit's. In Swift it is `Store` from KotanaObservable, the Swift package in this repository:
 
 ```swift
-struct AppState: Equatable, Sendable { var query = ""; var notes: [Note] = [] }
-enum Action: Sendable { case queryChanged(String), loaded([Note]) }
+.package(url: "https://github.com/voe1999/kotana", from: "1.3.0")
+// in the target: .product(name: "KotanaObservable", package: "kotana")
+```
+
+The state is a struct marked `@Mirrored`; the reducer is a plain function:
+
+```swift
+import KotanaObservable
+
+@Mirrored
+struct Note: Identifiable, Sendable {
+  var id: Int
+  var title: String
+}
+
+@Mirrored
+struct AppState: Sendable {
+  var query: String = ""
+  @Nested var notes: Rows<Note> = Rows()
+}
+
+enum Action: Sendable { case queryChanged(String), loaded([Note]), retitled(Int, String) }
 enum Effect: Sendable { case search(String) }
+typealias AppStore = Store<AppState, Action, Effect>
 
 func reduce(_ state: inout AppState, _ action: Action) -> [Effect] {
   switch action {
@@ -85,38 +108,25 @@ func reduce(_ state: inout AppState, _ action: Action) -> [Effect] {
     state.query = query
     return [.search(query)]
   case .loaded(let notes):
-    state.notes = notes
+    state.notes = Rows(notes)
+    return []
+  case .retitled(let id, let title):
+    state.notes[id: id]?.title = title
     return []
   }
 }
 
-@MainActor @Observable final class Store {
-  private(set) var state: AppState
-  private let run: @Sendable (Effect) async -> Action?
-
-  init(state: AppState, run: @escaping @Sendable (Effect) async -> Action?) {
-    self.state = state
-    self.run = run
-  }
-
-  func send(_ action: Action) {
-    var next = state
-    let effects = reduce(&next, action)
-    state = next
-    let run = self.run
-    for effect in effects { perform(effect, with: run) }
-  }
-
-  private func perform(_ effect: Effect, with run: @escaping @Sendable (Effect) async -> Action?) {
-    Task { if let action = await run(effect) { send(action) } }
-  }
+@main struct NotesApp: App {
+  let store = AppStore(AppState(), reduce: reduce, run: Effects.live)
+  var body: some Scene { WindowGroup { Search().environment(store) } }
 }
 ```
 
-- The app's root keeps the store in a `let` and passes it down with `.environment(store)`. A SwiftUI view reads `store.state` and builds a control's binding from the store: `Binding(get: { store.state.query }, set: { store.send(.queryChanged($0)) })`. `@FocusState` is the one wrapper left, as SwiftUI offers focus no other way; mirror it into the store.
+- `@Mirrored` gives the struct an observable mirror, `store.state`, with one tracked, read-only property per field. `send(_:)` reduces a copy of the state, then writes into the mirror only the fields whose values changed, so a view or a UIKit method is updated only when a value it read has changed. An action that changes nothing updates nothing.
+- Every field needs a written type. A field whose type is itself `@Mirrored`, or an optional of one, is marked `@Nested` and gets its own mirror, so its fields are tracked one by one. Rows of `@Mirrored` values live in a `Rows`, also marked `@Nested`: `store.state.notes.all` changes only when rows are added, removed or moved, and each row's mirror only when that row changes. Leaving out `@Nested`, or keeping such values in an array or dictionary, is a deprecation warning that names the fix, and so a build error under `swift-warnings-are-errors`.
+- A view takes `@Environment(AppStore.self) private var store`, reads `store.state`, and passes a row's mirror, such as `RowView(note: note)`, to the view that shows it. A control's binding is `store.binding(\.query, send: Action.queryChanged)`, built in the view that shows the control, since making it reads the field. `@FocusState` is the one wrapper left, as SwiftUI offers focus no other way; mirror it into the store.
 - A UIKit view controller keeps its subviews in `let`, sends an action from each control's handler, and sets its views from `store.state` in `updateProperties()` (iOS 26), where UIKit tracks what it reads and calls it again when that changes. On iOS 18 it reads in `viewWillLayoutSubviews()` with `UIObservationTrackingEnabled` set in the Info.plist, and on iOS 17 in `withObservationTracking(_:onChange:)`, which it calls again from `onChange`.
-- The time, a new id or a random value enters the reducer through an action; the effects, run by the store, do the I/O and answer with actions.
-- `@Observable` tracks `state` as one property, so a view that reads any of it is updated whenever any of it changes. `send(_:)` reduces a copy and assigns it back, because the setter skips a value equal to the old one: with an `Equatable` state, an action that changes nothing updates no view. Passing `state` itself to `reduce` would update every view on every action. Split a large app into one store per feature, and set a UIKit property only when its value differs.
+- The time, a new id or a random value enters the reducer through an action. The effects, run by the store, do the I/O and answer with actions. Code that is not a view reads the current value from `store.value`, or a stream of changes from `Observations { store.state.query }`.
 - On the web, the store is Redux Toolkit's: `createSlice` for each part of the state, `configureStore` for the one store, `prepare` callbacks for ids and times, `createAsyncThunk` or RTK Query for server data, listener middleware for reactions, and `useSelector` and `useDispatch` in components. Forms and machines are slice state too.
 
 ## Commands

@@ -60,10 +60,6 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
         include_str!("../rules/swift-notifications-as-sequences.toml"),
     ),
     (
-        "swift-observable-not-observableobject",
-        include_str!("../rules/swift-observable-not-observableobject.toml"),
-    ),
-    (
         "swift-reducers-are-pure",
         include_str!("../rules/swift-reducers-are-pure.toml"),
     ),
@@ -72,12 +68,8 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
         include_str!("../rules/swift-render-methods-have-no-effects.toml"),
     ),
     (
-        "swift-store-changes-state-in-reduce",
-        include_str!("../rules/swift-store-changes-state-in-reduce.toml"),
-    ),
-    (
-        "swift-store-exposes-state-and-send",
-        include_str!("../rules/swift-store-exposes-state-and-send.toml"),
+        "swift-state-in-the-store",
+        include_str!("../rules/swift-state-in-the-store.toml"),
     ),
     (
         "swift-structured-tasks",
