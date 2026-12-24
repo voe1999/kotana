@@ -53,6 +53,47 @@ fn only_the_named_files_are_reported_in_hook_mode() {
 }
 
 #[test]
+fn a_named_directory_checks_every_file_under_it() {
+    let fixture = Fixture::new();
+    fixture
+        .rule("vague", VAGUE_NAMES)
+        .write("Packages/Core/Sources/a.rs", "pub struct AManager;\n")
+        .write("Packages/CoreKit/b.rs", "pub struct BManager;\n")
+        .write("src/c.rs", "pub struct CManager;\n");
+    for outcome in [
+        fixture.kotana(&["check", "Packages/Core"]),
+        fixture.kotana(&["check", "Packages/Core/"]),
+        run_in(&fixture.root.join("Packages"), &["check", "Core"]),
+    ] {
+        assert_eq!(outcome.code, 1, "{}", outcome.stderr);
+        assert_eq!(outcome.findings_of("vague").len(), 1, "{}", outcome.stdout);
+        assert!(outcome.stdout.contains("AManager"), "{}", outcome.stdout);
+    }
+    let everything = run_in(&fixture.root.join("Packages"), &["check", ".."]);
+    assert_eq!(everything.findings_of("vague").len(), 3, "{}", everything.stdout);
+}
+
+#[test]
+fn a_named_path_that_is_missing_or_outside_the_project_is_an_error() {
+    let fixture = Fixture::new();
+    fixture
+        .rule("vague", VAGUE_NAMES)
+        .write("src/a.rs", "pub struct AManager;\n");
+    let missing = fixture.kotana(&["check", "src/a.rs", "nope.rs"]);
+    assert_eq!(missing.code, 2, "{}", missing.stdout);
+    assert!(missing.stderr.contains("cannot read nope.rs"), "{}", missing.stderr);
+    let outside = fixture.kotana(&["check", "/"]);
+    assert_eq!(outside.code, 2, "{}", outside.stdout);
+    assert!(
+        outside.stderr.contains("/ is outside the project"),
+        "{}",
+        outside.stderr
+    );
+    let mapped = fixture.kotana(&["map", "nope"]);
+    assert_eq!(mapped.code, 2, "{}", mapped.stdout);
+}
+
+#[test]
 fn every_built_in_and_template_rule_proves_itself() {
     let fixture = Fixture::new();
     let presets = run_in(&fixture.root, &["preset"]).stdout;

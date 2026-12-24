@@ -6,14 +6,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::outline::{FileOutline, file_outline, keyed_entries, render_file};
 use crate::signals::{SignalLimits, signals};
-use crate::source::{self, Project, SourceFile};
-
-fn under_any(path: &str, prefixes: &[String]) -> bool {
-    prefixes.is_empty()
-        || prefixes
-            .iter()
-            .any(|prefix| prefix.is_empty() || path == prefix || path.starts_with(&format!("{prefix}/")))
-}
+use crate::source::{self, Project, SourceFile, under_any};
 
 pub(crate) fn print_map(
     project: &Project,

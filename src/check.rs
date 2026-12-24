@@ -8,7 +8,7 @@ use crate::finding::{AllowDirectives, AllowState, Finding};
 use crate::layers::check_dependencies;
 use crate::rule::{Check, Rule, SignalsCheck};
 use crate::signal_checks::check_signals;
-use crate::source::{Project, SourceFile, SyntaxTree, example_extension};
+use crate::source::{Project, SourceFile, SyntaxTree, example_extension, under_any};
 use crate::text_checks::{check_exists, check_terms};
 use crate::unique_names::check_unique;
 
@@ -90,10 +90,11 @@ pub(crate) fn run_check(project: &Project, rules: &[Rule], scope: &Scope) -> Res
     let all_paths = project.checked_paths();
     let paths: Vec<String> = match scope {
         Scope::Everything => all_paths.clone(),
-        Scope::Only(targets) => {
-            let wanted: BTreeSet<&String> = targets.iter().collect();
-            all_paths.iter().filter(|path| wanted.contains(path)).cloned().collect()
-        }
+        Scope::Only(targets) => all_paths
+            .iter()
+            .filter(|path| under_any(path, targets))
+            .cloned()
+            .collect(),
     };
 
     let source_rules: Vec<&Rule> = rules.iter().filter(|rule| rule.check.reads_each_file()).collect();

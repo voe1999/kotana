@@ -80,7 +80,7 @@ struct Cli {
 enum Command {
     #[command(about = "Run the built-in and the repository's rules; exit 1 on findings, 2 on a broken rule")]
     Check {
-        #[arg(help = "Only report on these files (for edit hooks)")]
+        #[arg(help = "Only report on these files and directories (for edit hooks and gates on part of a repository)")]
         paths: Vec<PathBuf>,
     },
     #[command(about = "List every rule: built in, the repository's own, and native linter configs; or print one")]
@@ -155,7 +155,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     max_members,
                 } => {
                     let limits = SignalLimits { max_lines, max_members };
-                    map::print_map(&project, &relative_targets(&project, &paths), since.as_deref(), &limits)
+                    map::print_map(
+                        &project,
+                        &relative_targets(&project, &paths)?,
+                        since.as_deref(),
+                        &limits,
+                    )
                 }
                 Command::Preset { .. } | Command::Tree { .. } => unreachable!("handled above"),
             }
@@ -172,18 +177,18 @@ fn project_rules(project: &Project) -> Result<Vec<rule::Rule>> {
     project_and_built_in_rules(&project.rules_directory(), &label)
 }
 
-fn relative_targets(project: &Project, paths: &[PathBuf]) -> Vec<String> {
+fn relative_targets(project: &Project, paths: &[PathBuf]) -> Result<Vec<String>> {
     let current = std::env::current_dir().unwrap_or_default();
     paths
         .iter()
-        .filter_map(|path| {
-            let absolute = if path.is_absolute() {
-                path.clone()
-            } else {
-                current.join(path)
-            };
-            let absolute = absolute.canonicalize().unwrap_or(absolute);
-            project.relative(&absolute)
+        .map(|path| {
+            let absolute = current
+                .join(path)
+                .canonicalize()
+                .with_context(|| format!("cannot read {}", path.display()))?;
+            project
+                .relative(&absolute)
+                .with_context(|| format!("{} is outside the project", path.display()))
         })
         .collect()
 }
@@ -198,7 +203,7 @@ fn run_check_command(project: &Project, paths: &[PathBuf]) -> Result<ExitCode> {
     let scope = if paths.is_empty() {
         Scope::Everything
     } else {
-        Scope::Only(relative_targets(project, paths))
+        Scope::Only(relative_targets(project, paths)?)
     };
     let report = run_check(project, &rules, &scope)?;
     for error in &report.rule_errors {

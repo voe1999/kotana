@@ -124,6 +124,13 @@ impl Project {
     }
 }
 
+pub(crate) fn under_any(path: &str, prefixes: &[String]) -> bool {
+    prefixes.is_empty()
+        || prefixes
+            .iter()
+            .any(|prefix| prefix.is_empty() || path == prefix || path.starts_with(&format!("{prefix}/")))
+}
+
 const NOT_OURS_ATTRIBUTES: &[&str] = &["linguist-vendored", "linguist-generated"];
 
 pub(crate) struct NotOurs {

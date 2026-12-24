@@ -146,7 +146,7 @@ func reduce(_ state: inout AppState, _ action: Action) -> [Effect] {
 | Command | What it does |
 | --- | --- |
 | `kotana check` | Runs the built-in rules and `.kotana/rules/*.toml`. Exit 0: clean. Exit 1: findings. Exit 2: a broken rule. |
-| `kotana check <files>` | Reports only on these files, for edit hooks. |
+| `kotana check <paths>` | Reports only on these files, and on every file under these directories, for edit hooks or a gate on part of a repository. A path that does not exist or lies outside the repository is an error. |
 | `kotana allows` | Lists every `kotana-allow` with its file, line and reason, and the `.gitattributes` patterns that are not checked. |
 | `kotana rules` | Lists the built-in rules, the repository's rules and the rules in `Cargo.toml` lints, `clippy.toml`, `deny.toml`, `.swiftlint.yml`, `eslint.config.*`, `biome.json` and the `@effect/language-service` settings in `tsconfig*.json`. |
 | `kotana rules <id>` | Prints one built-in or repository rule. |
