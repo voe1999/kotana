@@ -1,0 +1,19 @@
+message = "Equality compares values: an `==` or `hash(into:)` that compares identity (===, !==, ObjectIdentifier) makes an object pass for a value, so two states holding the same object are equal while the object changes inside it. Keep objects out of state: keep an id in state, and the object with the view that shows it or with the effects that use it."
+include = ["**/*.swift"]
+
+[pattern]
+regex = '===|!==|\bObjectIdentifier\b'
+lang = "swift"
+within = "function_declaration"
+marker = '\bfunc\s+(?:==|hash\s*\()'
+
+[[example]]
+lang = "swift"
+bad = [
+  "final class Handle<Resource>: Equatable {\n  let resource: Resource\n  init(_ resource: Resource) { self.resource = resource }\n  static func == (lhs: Handle, rhs: Handle) -> Bool { lhs === rhs }\n}",
+  "struct Engine: Hashable {\n  let player: PlayerEngine\n  static func == (lhs: Engine, rhs: Engine) -> Bool {\n    ObjectIdentifier(lhs.player) == ObjectIdentifier(rhs.player)\n  }\n  func hash(into hasher: inout Hasher) {\n    hasher.combine(ObjectIdentifier(player))\n  }\n}",
+]
+good = [
+  "struct Page: Equatable {\n  let id: PageID\n  var position: Double\n  static func == (lhs: Page, rhs: Page) -> Bool { lhs.id == rhs.id && lhs.position == rhs.position }\n}",
+  "func scrollViewDidScroll(_ scrollView: UIScrollView) {\n  guard scrollView === collectionView else { return }\n  store.send(.scrolled(scrollView.contentOffset.y))\n}",
+]

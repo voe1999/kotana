@@ -21,6 +21,6 @@ readers = "src/{comments,declared_names,deployment,doc_comments,imports,readable
 findings = "src/finding.rs"
 rules = "src/{rule,rule_file,pattern_file,text_tables,unit_tables,native_rules,presets,builtin_rules}.rs"
 outline = "src/{outline,signals}.rs"
-checks = "src/{file_checks,text_checks,unique_names,layers,dependency_graph,manifests,signal_checks}.rs"
+checks = "src/{file_checks,reach,text_checks,unique_names,layers,dependency_graph,manifests,signal_checks}.rs"
 run = "src/check.rs"
 cli = "src/{main,map}.rs"

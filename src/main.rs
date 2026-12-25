@@ -22,6 +22,7 @@ mod native_rules;
 mod outline;
 mod pattern_file;
 mod presets;
+mod reach;
 mod readable_text;
 mod rule;
 mod rule_file;

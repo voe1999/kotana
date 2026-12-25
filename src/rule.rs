@@ -187,6 +187,7 @@ pub(crate) struct Within {
     pub source: String,
     pub matchers: Vec<(SupportLang, ItemMatcher)>,
     pub marker: Option<Regex>,
+    pub marker_unless: Option<Regex>,
     pub outside: Vec<(SupportLang, KindMatcher)>,
     pub outside_marker: Option<Regex>,
 }
@@ -198,6 +199,7 @@ pub(crate) struct PatternCheck {
     pub macro_calls: MacroCalls,
     pub within: Option<Within>,
     pub unless: Option<Regex>,
+    pub through_calls: Vec<(SupportLang, KindMatcher)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

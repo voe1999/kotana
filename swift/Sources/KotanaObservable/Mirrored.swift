@@ -27,3 +27,18 @@ public func _mirroredLeaf<Element: Mirrored>(_ value: [Element]) -> [Element] { 
 
 @available(*, deprecated, message: "keep @Mirrored rows in a Rows, marked @Nested, so each row is tracked on its own")
 public func _mirroredLeaf<Key: Hashable, Element: Mirrored>(_ value: [Key: Element]) -> [Key: Element] { value }
+
+@available(*, deprecated, message: "this field holds an object, and state holds values: keep an id in state, and the object with the view that shows it or with the effects that use it")
+public func _mirroredLeaf<Value: AnyObject & Equatable>(_ value: Value) -> Value { value }
+
+@available(*, deprecated, message: "this field holds an object, and state holds values: keep an id in state, and the object with the view that shows it or with the effects that use it")
+public func _mirroredLeaf<Value: AnyObject & Equatable>(_ value: Value?) -> Value? { value }
+
+@available(*, deprecated, message: "this field holds an object, and state holds values: keep an id in state, and the object with the view that shows it or with the effects that use it")
+public func _mirroredLeaf<Element: AnyObject & Equatable>(_ value: [Element]) -> [Element] { value }
+
+@available(*, deprecated, message: "this field holds an object, and state holds values: keep an id in state, and the object with the view that shows it or with the effects that use it")
+public func _mirroredLeaf<Key: Hashable, Element: AnyObject & Equatable>(_ value: [Key: Element]) -> [Key: Element] { value }
+
+@available(*, deprecated, message: "this field holds an object, and state holds values: keep an id in state, and the object with the view that shows it or with the effects that use it")
+public func _mirroredLeaf<Element: AnyObject & Hashable>(_ value: Set<Element>) -> Set<Element> { value }

@@ -11,13 +11,19 @@
         case stop(AnyHashable)
     }
 
+    // kotana-allow: swift-classes-hold-no-state the store holds the app state value
     private var current: State
     private let reducer: (inout State, Action) -> [Effect]
     private let plan: (Effect) -> Plan
+    // kotana-allow: swift-classes-hold-no-state actions sent while reducing wait here for the current one
     private var queued: [Action] = []
+    // kotana-allow: swift-classes-hold-no-state marks a send made from inside reduce so it queues
     private var isReducing = false
+    // kotana-allow: swift-classes-hold-no-state the store owns its effects' tasks to cancel them
     private var running: [Int: Task<Void, Never>] = [:]
+    // kotana-allow: swift-classes-hold-no-state which running effect holds each key
     private var keyed: [AnyHashable: Int] = [:]
+    // kotana-allow: swift-classes-hold-no-state numbers effects so a finished one clears only its own key
     private var nextEffect = 0
 
     public convenience init(

@@ -131,7 +131,9 @@ extension Rows: Mirrored {
 
 // kotana-allow: swift-state-in-the-store KotanaObservable implements the observation that app code reads through the store
 @MainActor public final class RowsMirror<Element: Mirrored & Identifiable>: Observable {
+    // kotana-allow: swift-classes-hold-no-state the mirror of the row order the store writes
     private var order: [Element.ID]
+    // kotana-allow: swift-classes-hold-no-state one mirror per row, kept while the row lives
     private var mirrors: [Element.ID: Element.Mirror]
     // kotana-allow: swift-state-in-the-store KotanaObservable implements the observation that app code reads through the store
     private let registrar = ObservationRegistrar()

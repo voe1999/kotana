@@ -344,3 +344,108 @@ good = "func render() { print(debug) }"
     assert_eq!(found("midline"), "Sources/Midline/Card.swift:1: [midline] No count.");
     assert_eq!(found("printed"), "Sources/Printed/Card.swift:2: [printed] No print.");
 }
+
+const LAYOUT: &str = r#"
+message = "Layout starts no work."
+[pattern]
+regex = '\bTask\b'
+lang = "swift"
+within = "function_declaration"
+marker = '\bfunc\s+layout\b'
+through_calls = ["function_declaration"]
+[[example]]
+lang = "swift"
+bad = "func layout() { Task {} }"
+good = "func layout() { size() }"
+"#;
+
+#[test]
+fn through_calls_reports_a_call_into_a_function_that_reaches_the_pattern() {
+    let fixture = Fixture::new();
+    fixture
+        .rule("layout", LAYOUT)
+        .write(
+            "Sources/App/Tracker.swift",
+            "final class Tracker {\n  func update(_ width: Double) {\n    // schedule() later\n    plan()\n  }\n  private func plan() {\n    self.schedule()\n  }\n  private func schedule() {\n    Task {}\n  }\n  static func reset() {\n    Pool.drain()\n  }\n  func measure() {\n    // Task\n  }\n}\nenum Pool {\n  static func drain() {\n    Task {}\n  }\n}\nfinal class Outbox {\n  func send(_ text: String) {\n    Task {}\n  }\n}\nfunc settle() {\n  Task {}\n}\n",
+        )
+        .write(
+            "Sources/App/View.swift",
+            "final class ListView {\n  private let tracker = Tracker()\n  private let store: Store\n  func layout() {\n    tracker.measure()\n    tracker.update(1)\n    Tracker.reset()\n    store.send(\"x\")\n    rows.append(1)\n    CATransaction.commit()\n    super.layout()\n    settle()\n  }\n  func layout(_ again: Int) {\n    // tracker.update(3)\n    let update = 1\n    func schedule() {}\n    switch tracker.update {\n    default: break\n    }\n  }\n}\n",
+        )
+        .write("Sources/App/Base.swift", "final class Base {\n  func layout(_ x: Double) {\n    Task {}\n  }\n}\n");
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(
+        outcome.findings_of("layout"),
+        [
+            "Sources/App/Base.swift:3: [layout] Layout starts no work.",
+            "Sources/App/View.swift:6: [layout] Layout starts no work.",
+            "Sources/App/View.swift:7: [layout] Layout starts no work.",
+            "Sources/App/View.swift:12: [layout] Layout starts no work.",
+        ],
+        "{}{}",
+        outcome.stdout,
+        outcome.stderr
+    );
+    let scoped = fixture.kotana(&["check", "Sources/App/View.swift"]);
+    assert_eq!(scoped.findings_of("layout").len(), 3, "{}", scoped.stdout);
+}
+
+#[test]
+fn marker_unless_leaves_out_items_whose_head_matches_it() {
+    let fixture = Fixture::new();
+    fixture
+        .rule(
+            "stored",
+            r#"
+message = "A class keeps no var."
+[pattern]
+regex = '(?m)^[ \t]*var\b'
+lang = "swift"
+within = "class_declaration"
+marker = '\bclass\b'
+marker_unless = '@Model\b'
+[[example]]
+lang = "swift"
+bad = "final class Box {\n  var count = 0\n}"
+good = "@Model final class Note {\n  var title = \"\"\n}"
+"#,
+        )
+        .write(
+            "Sources/App/Models.swift",
+            "@Model final class Note {\n  var title = \"\"\n}\nfinal class Box {\n  var count = 0\n}\n",
+        );
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(
+        outcome.findings_of("stored"),
+        ["Sources/App/Models.swift:5: [stored] A class keeps no var."],
+        "{}{}",
+        outcome.stdout,
+        outcome.stderr
+    );
+}
+
+#[test]
+fn through_calls_and_marker_unless_are_checked_where_they_are_written() {
+    for (text, error) in [
+        (
+            "message = \"m\"\n[pattern]\nregex = 'x'\nthrough_calls = [\"function_declaration\"]\n",
+            "`through_calls` needs `lang`",
+        ),
+        (
+            "message = \"m\"\n[pattern]\nregex = 'x'\nlang = \"swift\"\nthrough_calls = [\"function_decl\"]\n",
+            "`through_calls = \"function_decl\"` is not a syntax node kind",
+        ),
+        (
+            "message = \"m\"\n[pattern]\nregex = 'x'\nlang = \"swift\"\nmarker_unless = 'y'\n",
+            "`marker_unless` narrows `within`",
+        ),
+    ] {
+        let fixture = Fixture::new();
+        fixture
+            .rule("broken", text)
+            .write("Sources/App/Job.swift", "func run() {}\n");
+        let outcome = fixture.kotana(&["check"]);
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(outcome.stderr.contains(error), "{}", outcome.stderr);
+    }
+}

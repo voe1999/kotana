@@ -7,11 +7,13 @@ use crate::comments::{COMMENT_KINDS, Comment, comments};
 use crate::declared_names::{DeclaredName, NameRole, declared_names, path_names, words_of};
 use crate::doc_comments::{DocRequirements, missing_docs};
 use crate::finding::{AllowDirectives, Finding};
+use crate::reach::{Reach, Reached};
 use crate::rule::{
     Check, CommentReading, CommentsCheck, DocsCheck, FilesCheck, ItemMatcher, MacroCalls, ModuleName, NamesCheck,
     PatternCheck, PatternMatcher, Rule, Within,
 };
 use crate::source::{SourceFile, SyntaxNode, SyntaxTree, line_of};
+
 use crate::string_literals::string_texts;
 
 pub(crate) fn check_source(
@@ -19,11 +21,12 @@ pub(crate) fn check_source(
     file: &SourceFile,
     tree: Option<&SyntaxTree>,
     directives: &AllowDirectives,
+    reach: &Reach,
 ) -> Vec<Finding> {
     match &rule.check {
         Check::Names(names) => check_names(rule, names, file, tree),
         Check::Comments(policy) => check_comments(rule, policy, file, tree, directives),
-        Check::Pattern(pattern) => check_pattern(rule, pattern, file, tree),
+        Check::Pattern(pattern) => check_pattern(rule, pattern, file, tree, reach.get(&rule.id)),
         Check::Required(pattern) => check_required(rule, pattern, file, tree),
         Check::Docs(docs) => check_docs(rule, docs, file, tree),
         Check::Files(_)
@@ -206,7 +209,7 @@ fn rewritten_tree(pattern: &PatternCheck, file: &SourceFile) -> Option<SyntaxTre
     }
 }
 
-fn comment_ranges(pattern: &PatternCheck, tree: Option<&SyntaxTree>) -> Vec<Range<usize>> {
+pub(crate) fn comment_ranges(pattern: &PatternCheck, tree: Option<&SyntaxTree>) -> Vec<Range<usize>> {
     let Some(tree) = tree else {
         return Vec::new();
     };
@@ -227,12 +230,22 @@ fn comment_ranges(pattern: &PatternCheck, tree: Option<&SyntaxTree>) -> Vec<Rang
     }
 }
 
-fn check_pattern(rule: &Rule, pattern: &PatternCheck, file: &SourceFile, tree: Option<&SyntaxTree>) -> Vec<Finding> {
+fn check_pattern(
+    rule: &Rule,
+    pattern: &PatternCheck,
+    file: &SourceFile,
+    tree: Option<&SyntaxTree>,
+    reached: Option<&Reached>,
+) -> Vec<Finding> {
     let rewritten = rewritten_tree(pattern, file);
     let tree = rewritten.as_ref().or(tree);
     let skipped = comment_ranges(pattern, tree);
     let root = tree.map(|tree| tree.root());
-    let mut starts: Vec<usize> = match_ranges(pattern, file, root.as_ref(), &skipped)
+    let mut found = match_ranges(pattern, file, root.as_ref(), &skipped);
+    if let (Some(reached), Some(root)) = (reached, root.as_ref()) {
+        found.extend(reached.call_ranges(root, &file.text, &skipped));
+    }
+    let mut starts: Vec<usize> = found
         .into_iter()
         .filter(|found| {
             pattern
@@ -254,7 +267,7 @@ fn check_pattern(rule: &Rule, pattern: &PatternCheck, file: &SourceFile, tree: O
         .collect()
 }
 
-fn is_item(within: &Within, language: SupportLang, node: &SyntaxNode) -> bool {
+pub(crate) fn is_item(within: &Within, language: SupportLang, node: &SyntaxNode) -> bool {
     within
         .matchers
         .iter()
@@ -265,11 +278,16 @@ fn is_item(within: &Within, language: SupportLang, node: &SyntaxNode) -> bool {
         })
 }
 
-fn marked(within: &Within, item: &SyntaxNode) -> bool {
-    within
-        .marker
-        .as_ref()
-        .is_none_or(|marker| marker.is_match(&head_with_attributes(item)))
+pub(crate) fn marked(within: &Within, item: &SyntaxNode) -> bool {
+    if within.marker.is_none() && within.marker_unless.is_none() {
+        return true;
+    }
+    let head = head_with_attributes(item);
+    within.marker.as_ref().is_none_or(|marker| marker.is_match(&head))
+        && within
+            .marker_unless
+            .as_ref()
+            .is_none_or(|unless| !unless.is_match(&head))
 }
 
 fn inside_marked_item(within: &Within, language: SupportLang, root: &SyntaxNode, start: usize) -> bool {
@@ -366,7 +384,7 @@ fn head_with_attributes(item: &SyntaxNode) -> String {
     parts.join("\n")
 }
 
-fn match_ranges(
+pub(crate) fn match_ranges(
     pattern: &PatternCheck,
     file: &SourceFile,
     node: Option<&SyntaxNode>,

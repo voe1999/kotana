@@ -34,6 +34,14 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
         include_str!("../rules/swift-checked-concurrency.toml"),
     ),
     (
+        "swift-classes-hold-no-state",
+        include_str!("../rules/swift-classes-hold-no-state.toml"),
+    ),
+    (
+        "swift-equality-compares-values",
+        include_str!("../rules/swift-equality-compares-values.toml"),
+    ),
+    (
         "swift-isolation-not-threads",
         include_str!("../rules/swift-isolation-not-threads.toml"),
     ),
@@ -91,10 +99,6 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
     (
         "swift-type-shadows-module",
         include_str!("../rules/swift-type-shadows-module.toml"),
-    ),
-    (
-        "swift-uikit-views-hold-no-state",
-        include_str!("../rules/swift-uikit-views-hold-no-state.toml"),
     ),
     (
         "swift-views-hold-no-state",
