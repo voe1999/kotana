@@ -23,7 +23,6 @@ pub(crate) struct PatternFile {
     outside_marker: Option<String>,
     selector: Option<String>,
     unless: Option<String>,
-    through_calls: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -132,7 +131,6 @@ pub(crate) fn compile_pattern(pattern: PatternFile, table: &str) -> Result<Patte
         bail!("`unless` belongs to [pattern]");
     }
     let unless = pattern.unless.as_deref().map(Regex::new).transpose()?;
-    let through_calls = compile_through_calls(pattern.through_calls, table, language)?;
     let in_comments = comment_reading(pattern.in_comments, &matcher)?;
     Ok(PatternCheck {
         source,
@@ -141,32 +139,7 @@ pub(crate) fn compile_pattern(pattern: PatternFile, table: &str) -> Result<Patte
         macro_calls,
         within,
         unless,
-        through_calls,
     })
-}
-
-fn compile_through_calls(
-    kinds: Option<Vec<String>>,
-    table: &str,
-    language: Option<SupportLang>,
-) -> Result<Vec<(SupportLang, KindMatcher)>> {
-    let Some(kinds) = kinds else {
-        return Ok(Vec::new());
-    };
-    if table != "[pattern]" {
-        bail!("`through_calls` belongs to [pattern]");
-    }
-    let Some(language) = language else {
-        bail!("`through_calls` needs `lang`");
-    };
-    if kinds.is_empty() {
-        bail!("`through_calls` needs at least one kind of function");
-    }
-    let mut compiled = Vec::new();
-    for kind in kinds {
-        compiled.extend(compile_kinds(&kind, "through_calls", language)?);
-    }
-    Ok(compiled)
 }
 
 fn languages_for(language: SupportLang) -> Vec<SupportLang> {

@@ -1,0 +1,23 @@
+message = "State lives in the store, not in a global or on a type: no stored `static var` or top-level `var`, even one isolated to an actor, and no mutable Foundation container, such as NSMutableArray or NSCache, behind a `let`. Keep the value in state; a cache the effects use lives in an actor marked EffectState. A `static let` constant, a computed `static var` and a @TaskLocal stay."
+include = ["**/*.swift"]
+exclude = ["**/*Tests/**", "**/Tests/**", "**/*Tests.swift", "**/*TestSupport/**"]
+deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26.0", visionOS = "26.0", macCatalyst = "26.0" }
+
+[pattern]
+regex = '(?m)^[ \t]*(?:@\w+(?:\([^)\n]*\))?\s+|(?:public|private|fileprivate|internal|package|nonisolated|final)[ \t]+)*(?:static|class)[ \t]+(?:(?:public|private|fileprivate|internal|package|nonisolated|lazy)[ \t]+)*var[ \t]+\w+(?:[ \t]*:[^={\n]*)?(?:[ \t]*=[^\n]*|[ \t]*$|[^{\n]*\{(?:\s|//[^\n]*\n)*(?:didSet|willSet)\b)|^(?:@\w+(?:\([^)\n]*\))?\s+|(?:public|private|fileprivate|internal|package|nonisolated)[ \t]+)*var[ \t]+\w+(?:[ \t]*:[^={\n]*)?(?:[ \t]*=[^\n]*|[ \t]*$|[^{\n]*\{(?:\s|//[^\n]*\n)*(?:didSet|willSet)\b)|\bNS(?:Mutable[A-Z]\w*|Cache|HashTable|MapTable|PointerArray|CountedSet)\b'
+unless = '@TaskLocal\b'
+lang = "swift"
+
+[[example]]
+lang = "swift"
+bad = [
+  "enum Session {\n  @MainActor static var token = \"\"\n}",
+  "@MainActor var lastQuery = \"\"",
+  "final class Seen {\n  let ids = NSMutableSet()\n}",
+  "let thumbnails = NSCache<NSString, UIImage>()",
+]
+good = [
+  "enum Layout {\n  static let spacing = 8.0\n  static var columns: Int { 2 }\n}",
+  "enum Context {\n  @TaskLocal static var requestID: String?\n}",
+  "struct Card {\n  var title: String\n}",
+]

@@ -1,5 +1,5 @@
 // kotana-allow: swift-state-in-the-store KotanaObservable implements the observation that app code reads through the store; .environment(store) needs the conformance
-@MainActor public final class Store<State: Mirrored, Action: Sendable, Effect: Sendable>: Observable {
+@MainActor public final class Store<State: Mirrored & Codable, Action: Sendable, Effect: Sendable>: Observable {
     public let state: State.Mirror
 
     typealias Work = @Sendable (Send<Action>) async -> Void
@@ -15,84 +15,124 @@
     private var current: State
     private let reducer: (inout State, Action) -> [Effect]
     private let plan: (Effect) -> Plan
+    private let resources: [ObjectIdentifier: ResourceSlot<State, Action>]
     // kotana-allow: swift-classes-hold-no-state actions sent while reducing wait here for the current one
-    private var queued: [Action] = []
+    private var queued: [(Action, Completion)] = []
     // kotana-allow: swift-classes-hold-no-state marks a send made from inside reduce so it queues
     private var isReducing = false
     // kotana-allow: swift-classes-hold-no-state the store owns its effects' tasks to cancel them
     private var running: [Int: Task<Void, Never>] = [:]
     // kotana-allow: swift-classes-hold-no-state which running effect holds each key
     private var keyed: [AnyHashable: Int] = [:]
+    // kotana-allow: swift-classes-hold-no-state the sends waiting for each running effect to finish
+    private var waiting: [Int: [Completion]] = [:]
     // kotana-allow: swift-classes-hold-no-state numbers effects so a finished one clears only its own key
     private var nextEffect = 0
 
     public convenience init(
         _ state: State,
         reduce: @escaping (inout State, Action) -> [Effect],
-        effects perform: @escaping @Sendable (Effect, Send<Action>) async -> Void
-    ) {
-        self.init(state, reduce: reduce) { effect in
-            .run { send in await perform(effect, send) }
-        }
+        resources: [Resources<State, Action>] = []
+    ) where Effect == Never {
+        self.init(state, reduce: reduce, resources: resources, plan: Self.noPlan())
     }
 
-    public convenience init(
+    public convenience init<Performer: Effects>(
         _ state: State,
         reduce: @escaping (inout State, Action) -> [Effect],
-        run: @escaping @Sendable (Effect) async -> Action?
-    ) {
-        self.init(state, reduce: reduce) { effect, send in
-            if let answer = await run(effect) {
-                await send(answer)
-            }
+        effects: Performer,
+        resources: [Resources<State, Action>] = []
+    ) where Performer.Work == Effect, Performer.Action == Action {
+        self.init(state, reduce: reduce, resources: resources) { effect in
+            .run { send in await effects.perform(effect, send: send) }
         }
     }
 
-    init(_ state: State, reduce: @escaping (inout State, Action) -> [Effect], plan: @escaping (Effect) -> Plan) {
+    private static func noPlan<Nothing>() -> (Nothing) -> Plan {
+        { _ in .stop(AnyHashable(0)) }
+    }
+
+    init(
+        _ state: State,
+        reduce: @escaping (inout State, Action) -> [Effect],
+        resources: [Resources<State, Action>],
+        plan: @escaping (Effect) -> Plan
+    ) {
         self.state = State.makeMirror(state)
         current = state
         reducer = reduce
         self.plan = plan
+        self.resources = Dictionary(resources.map { ($0.kind, $0.slot()) }) { first, _ in first }
+        StoreCheck.state(state)
+        syncResources()
     }
 
     isolated deinit {
         for task in running.values {
             task.cancel()
         }
+        for completions in waiting.values {
+            for completion in completions {
+                completion.release()
+            }
+        }
+        for slot in resources.values {
+            slot.close()
+        }
     }
 
     public var value: State { current }
 
-    public func send(_ action: Action) {
-        queued.append(action)
+    @discardableResult
+    public func send(_ action: Action) -> Sending {
+        StoreCheck.action(action)
+        let completion = Completion()
+        queued.append((action, completion))
         guard !isReducing else {
-            return
+            return Sending(completion)
         }
         isReducing = true
-        var effects: [Effect] = []
+        var effects: [(Effect, Completion)] = []
         while !queued.isEmpty {
-            let next = queued.removeFirst()
+            let (next, waiter) = queued.removeFirst()
             var changed = current
-            effects += reducer(&changed, next)
+            effects += reducer(&changed, next).map { ($0, waiter) }
             let old = current
             current = changed
             State.update(state, from: old, to: changed)
         }
         isReducing = false
-        for effect in effects {
-            start(effect)
+        syncResources()
+        for (effect, waiter) in effects {
+            start(effect, for: waiter)
+        }
+        return Sending(completion)
+    }
+
+    public func resource<Kind: MainActorResource>(_ kind: Kind.Type, _ id: Kind.ID) -> Kind.Object? {
+        guard let slot = resources[ObjectIdentifier(kind)] as? ResourceSlotOf<State, Action, Kind> else {
+            return nil
+        }
+        return slot[id]
+    }
+
+    private func syncResources() {
+        for slot in resources.values {
+            slot.sync(current, into: self)
         }
     }
 
-    private func start(_ effect: Effect) {
+    private func start(_ effect: Effect, for completion: Completion) {
         switch plan(effect) {
         case .run(let work):
-            launch(work, key: nil, after: nil)
+            launch(work, key: nil, after: nil, for: completion)
         case .replace(let key, let work):
-            launch(work, key: key, after: stop(key))
+            launch(work, key: key, after: stop(key), for: completion)
         case .keep(let key, let work):
-            if keyed[key] == nil {
-                launch(work, key: key, after: nil)
+            if let id = keyed[key] {
+                wait(completion, on: id)
+            } else {
+                launch(work, key: key, after: nil, for: completion)
             }
         case .stop(let key):
             stop(key)
@@ -108,15 +148,23 @@
         return task
     }
 
-    private func launch(_ work: @escaping Work, key: AnyHashable?, after previous: Task<Void, Never>?) {
+    private func wait(_ completion: Completion, on id: Int) {
+        completion.add(id)
+        waiting[id, default: []].append(completion)
+    }
+
+    private func launch(_ work: @escaping Work, key: AnyHashable?, after previous: Task<Void, Never>?, for completion: Completion) {
         let id = nextEffect
         nextEffect += 1
         if let key {
             keyed[key] = id
         }
-        let send = Send<Action> { [weak self] action in
-            self?.send(action)
-        }
+        wait(completion, on: id)
+        let send = Send<Action>(
+            { [weak self] action in self?.send(action) },
+            resource: { [weak self] kind, id in self?.resources[kind]?.object(for: id) }
+        )
+        // kotana-allow: swift-no-tasks the store runs each effect in a task it owns and cancels
         running[id] = Task { [weak self] in
             await previous?.value
             if !Task.isCancelled {
@@ -130,6 +178,31 @@
         running[id] = nil
         if let key, keyed[key] == id {
             keyed[key] = nil
+        }
+        for completion in waiting.removeValue(forKey: id) ?? [] {
+            completion.done(id)
+        }
+    }
+}
+
+extension Store {
+    public convenience init<Performer: Effects, Key>(
+        _ state: State,
+        reduce: @escaping (inout State, Action) -> [Effect],
+        keyed effects: Performer,
+        resources: [Resources<State, Action>] = []
+    ) where Effect == Keyed<Performer.Work, Key>, Performer.Action == Action {
+        self.init(state, reduce: reduce, resources: resources) { effect in
+            switch effect {
+            case .run(let work):
+                .run { send in await effects.perform(work, send: send) }
+            case .replace(let work, let key):
+                .replace(key) { send in await effects.perform(work, send: send) }
+            case .keep(let work, let key):
+                .keep(key) { send in await effects.perform(work, send: send) }
+            case .stop(let key):
+                .stop(key)
+            }
         }
     }
 }

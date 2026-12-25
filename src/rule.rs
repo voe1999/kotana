@@ -199,7 +199,6 @@ pub(crate) struct PatternCheck {
     pub macro_calls: MacroCalls,
     pub within: Option<Within>,
     pub unless: Option<Regex>,
-    pub through_calls: Vec<(SupportLang, KindMatcher)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

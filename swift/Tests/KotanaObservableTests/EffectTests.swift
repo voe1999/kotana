@@ -2,7 +2,7 @@ import KotanaObservable
 import Testing
 
 @Mirrored
-struct Feed: Sendable {
+struct Feed: Sendable, Codable {
     var lines: [String] = []
 }
 
@@ -43,7 +43,7 @@ func reduceFeed(_ feed: inout Feed, _ action: FeedAction) -> [FeedEffect] {
     }
 }
 
-struct Wire: Sendable {
+struct Wire: Effects {
     let events: AsyncStream<String>
     let event: AsyncStream<String>.Continuation
     let releases: AsyncStream<Void>
@@ -56,7 +56,7 @@ struct Wire: Sendable {
         self.lingers = lingers
     }
 
-    func perform(_ work: FeedWork, _ send: Send<FeedAction>) async {
+    func perform(_ work: FeedWork, send: Send<FeedAction>) async {
         switch work {
         case .follow(let topic):
             event.yield("started \(topic)")
@@ -97,7 +97,7 @@ struct Wire: Sendable {
 
 @MainActor
 func feedStore(_ wire: Wire) -> Store<Feed, FeedAction, FeedEffect> {
-    Store(Feed(), reduce: reduceFeed, keyed: wire.perform)
+    Store(Feed(), reduce: reduceFeed, keyed: wire)
 }
 
 @MainActor

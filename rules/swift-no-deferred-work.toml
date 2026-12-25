@@ -1,0 +1,25 @@
+message = "Nothing is queued to run later on its own: no async or sync block on a dispatch queue, no global queue, DispatchGroup, DispatchWorkItem, operation queue or run-loop perform. Async work is an effect the store runs and cancels, and it awaits async APIs. A framework that calls back on a serial queue, such as an AVFoundation sample buffer delegate, gets a `DispatchQueue(label:)`, and the delegate yields what arrives to a stream."
+include = ["**/*.swift"]
+exclude = ["**/*Tests/**", "**/Tests/**", "**/*Tests.swift", "**/*TestSupport/**"]
+deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26.0", visionOS = "26.0", macCatalyst = "26.0" }
+
+[pattern]
+regex = '\.[ \t]*(?:async|sync|asyncAndWait)[ \t]*(?:\{|\([ \t]*(?:group|qos|flags|execute)[ \t]*:)|\bDispatchQueue[ \t]*\.[ \t]*(?:global|concurrentPerform)\b|\b(?:DispatchGroup|DispatchWorkItem|OperationQueue|BlockOperation)\b|\bRunLoop[ \t]*\.[ \t]*\w+[ \t]*\.[ \t]*perform\b|\bCFRunLoopPerformBlock\b'
+unless = '\bDispatchQueue[ \t]*\.[ \t]*main\b|\bOperationQueue[ \t]*\.[ \t]*main\b|\bRunLoop[ \t]*\.[ \t]*main\b'
+lang = "swift"
+
+[[example]]
+lang = "swift"
+bad = [
+  "queue.async { process(buffer) }",
+  "queue.sync(execute: flush)",
+  "DispatchQueue.global().async { index() }",
+  "let group = DispatchGroup()",
+  "OperationQueue().addOperation { export() }",
+  "RunLoop.current.perform { relayout() }",
+]
+good = [
+  "let queue = DispatchQueue(label: \"capture\")\noutput.setSampleBufferDelegate(delegate, queue: queue)",
+  "async let page = client.page(1)",
+  "func perform(_ work: Work, send: Send<Action>) async {\n  await send(.loaded(try? await client.notes()))\n}",
+]

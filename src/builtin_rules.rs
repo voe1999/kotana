@@ -22,6 +22,10 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
         include_str!("../rules/swift-6-language-mode.toml"),
     ),
     (
+        "swift-actors-are-effect-state",
+        include_str!("../rules/swift-actors-are-effect-state.toml"),
+    ),
+    (
         "swift-actors-not-locks",
         include_str!("../rules/swift-actors-not-locks.toml"),
     ),
@@ -58,11 +62,20 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
         include_str!("../rules/swift-no-blocking-waits.toml"),
     ),
     ("swift-no-combine", include_str!("../rules/swift-no-combine.toml")),
+    (
+        "swift-no-deferred-work",
+        include_str!("../rules/swift-no-deferred-work.toml"),
+    ),
+    (
+        "swift-no-global-state",
+        include_str!("../rules/swift-no-global-state.toml"),
+    ),
     ("swift-no-main-queue", include_str!("../rules/swift-no-main-queue.toml")),
     (
         "swift-no-mainactor-run",
         include_str!("../rules/swift-no-mainactor-run.toml"),
     ),
+    ("swift-no-tasks", include_str!("../rules/swift-no-tasks.toml")),
     (
         "swift-notifications-as-sequences",
         include_str!("../rules/swift-notifications-as-sequences.toml"),
@@ -97,8 +110,16 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
         include_str!("../rules/swift-timers-as-tasks.toml"),
     ),
     (
+        "swift-transient-values-are-listed",
+        include_str!("../rules/swift-transient-values-are-listed.toml"),
+    ),
+    (
         "swift-type-shadows-module",
         include_str!("../rules/swift-type-shadows-module.toml"),
+    ),
+    (
+        "swift-views-await-only-the-store",
+        include_str!("../rules/swift-views-await-only-the-store.toml"),
     ),
     (
         "swift-views-hold-no-state",

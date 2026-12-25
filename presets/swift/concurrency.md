@@ -11,7 +11,7 @@ The judgment calls for concurrent Swift that no rule can check. The compiler, in
 
 ## Actors
 
-- App state lives in the one store and changes only through its reducer. Other shared mutable state, such as a connection or a cache behind an effect, lives in an actor: one actor owns one piece of state and the operations that must be atomic on it.
+- App state lives in the one store and changes only through its reducer. Other shared mutable state, such as a connection or a cache behind an effect, lives in an actor marked `EffectState`: one actor owns one piece of state and the operations that must be atomic on it.
 - An actor without state is not a background queue: to run work off the caller's actor, mark the function `@concurrent`.
 - Change actor state in synchronous code. After every `await` inside an actor, other calls may have run: read the state again instead of trusting what you read before, and never force-unwrap it.
 
@@ -24,10 +24,10 @@ The judgment calls for concurrent Swift that no rule can check. The compiler, in
 
 ## Tasks
 
-- Prefer structured concurrency: `async let`, task groups, and SwiftUI's `.task {}`, which is cancelled with its view.
-- Make the caller `async` rather than wrapping its body in `Task {}`. Never start a `Task` per element in a loop; use a task group.
-- A `Task` that runs for a while, such as a loop, a stream or a download, has an owner: a stored handle cancelled in `deinit`, `onDisappear` or when its work is replaced. A short `Task` started by an event, such as a button's action, may go unstored.
-- A throwing `Task` handles its errors inside; with warnings as errors, the compiler rejects one whose errors nobody reads.
+- In an app on KotanaObservable, app code starts no `Task`: work is an effect the store runs in a task it owns, starts when the reducer returns the effect and cancels when the reducer stops it. View-lifetime work is a keyed effect the view's appear and disappear actions start and stop.
+- Inside an effect, prefer structured concurrency: `async let` and task groups. Make a caller `async` rather than wrapping its body in a `Task`, and never start a task per element in a loop; use a task group.
+- Code without a store gives a `Task` that runs for a while, such as a loop, a stream or a download, an owner: a stored handle cancelled in `deinit` or when its work is replaced.
+- A throwing task handles its errors inside; with warnings as errors, the compiler rejects one whose errors nobody reads.
 - Cancellation is cooperative: a long loop calls `try Task.checkCancellation()`, and `CancellationError` is not shown to the user.
 - Cleanup that must run after cancellation goes in `withTaskCancellationShield` (Swift 6.4), kept short.
 

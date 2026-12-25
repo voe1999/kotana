@@ -1,4 +1,4 @@
-message = "A layout pass, layoutSubviews(), viewWillLayoutSubviews(), viewDidLayoutSubviews(), updateConstraints() and their AppKit forms, runs often and must finish in the pass: it never starts a Task, awaits, dispatches, schedules a timer or performs a selector later, itself or through a function it calls. To act on a new size, send it: `store.send(.resized(width: view.bounds.width))`. The reducer keeps the width in state, an unchanged width updates nothing, and the view relays out where it reads store.state.width, in updateProperties() on iOS 26, which UIKit runs again after the pass. A collection view layout invalidates itself on a bounds change (shouldInvalidateLayout(forBoundsChange:)), and viewWillTransition(to:with:) gives the new size before layout. Work the new size needs, such as fetching, belongs to the store's effects."
+message = "A layout pass, layoutSubviews(), viewWillLayoutSubviews(), viewDidLayoutSubviews(), updateConstraints() and their AppKit forms, runs often and must finish in the pass: it never starts a Task, dispatches, schedules a timer or performs a selector later. Size that only places views stays in layout. Size that changes what the screen shows is sent quantized to what it means: `store.send(.resized(columns: columns(for: view.bounds.width)))`. An unchanged value updates nothing, and a changed one wakes the updateProperties() that read it. A collection view layout invalidates itself on a bounds change (shouldInvalidateLayout(forBoundsChange:)), and work the new size needs belongs to the store's effects."
 include = ["**/*.swift"]
 
 [pattern]
@@ -6,18 +6,16 @@ regex = '\bTask\b|\bDispatchQueue\b|\bOperationQueue\b|\bTimer\b|\bRunLoop\b|\ba
 lang = "swift"
 within = "function_declaration"
 marker = '^[^{]*\bfunc\s+(?:layoutSubviews|viewWillLayoutSubviews|viewDidLayoutSubviews|updateConstraints|updateViewConstraints|layout|viewWillLayout|viewDidLayout)\b'
-through_calls = ["function_declaration"]
 
 [[example]]
 lang = "swift"
 bad = [
   "override func layoutSubviews() {\n  super.layoutSubviews()\n  Task { await terminal.resize(columns: columns, rows: rows) }\n}",
   "override func viewDidLayoutSubviews() {\n  super.viewDidLayoutSubviews()\n  DispatchQueue.main.async { self.scrollToBottom() }\n}",
-  "final class WidthChangeTracker {\n  func update(_ width: CGFloat, relayout: @escaping @MainActor () -> Void) {\n    schedule(relayout)\n  }\n  private func schedule(_ work: @escaping @MainActor () -> Void) {\n    Task { @MainActor in work() }\n  }\n}\nfinal class ListViewController: UIViewController {\n  private let widthTracker = WidthChangeTracker()\n  override func viewDidLayoutSubviews() {\n    super.viewDidLayoutSubviews()\n    widthTracker.update(collectionView.bounds.width) { [weak self] in self?.relayout() }\n  }\n}",
   "override func layout() {\n  super.layout()\n  perform(#selector(relayout), with: nil, afterDelay: 0)\n}",
 ]
 good = [
-  "override func viewDidLayoutSubviews() {\n  super.viewDidLayoutSubviews()\n  store.send(.resized(width: view.bounds.width))\n}",
+  "override func viewDidLayoutSubviews() {\n  super.viewDidLayoutSubviews()\n  store.send(.resized(columns: columns(for: view.bounds.width)))\n}",
   "override func layoutSubviews() {\n  super.layoutSubviews()\n  setNeedsDisplay()\n}",
-  "override func updateProperties() {\n  super.updateProperties()\n  relayout(for: store.state.width)\n}\nprivate func relayout(for width: CGFloat) {\n  columnWidth.constant = width\n}\nfunc load() async {\n  await store.reload()\n}\noverride func viewDidLayoutSubviews() {\n  super.viewDidLayoutSubviews()\n  store.send(.resized(width: view.bounds.width))\n}",
+  "override func updateProperties() {\n  super.updateProperties()\n  relayout(for: store.state.width)\n}\nprivate func relayout(for width: CGFloat) {\n  columnWidth.constant = width\n}\nfunc load() async {\n  await store.reload()\n}\noverride func viewDidLayoutSubviews() {\n  super.viewDidLayoutSubviews()\n  store.send(.resized(columns: columns(for: view.bounds.width)))\n}",
 ]

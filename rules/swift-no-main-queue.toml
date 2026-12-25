@@ -1,4 +1,4 @@
-message = "Don't hop to the main queue: make the code that touches the UI @MainActor and call it, or await it from async code; work that must run after the current UI update goes in a Task { @MainActor in }. DispatchQueue.main.async hides the isolation from the compiler and drops the errors and cancellation a Task carries."
+message = "Don't hop to the main queue: make the code that touches the UI @MainActor and call it, or await it from async code. DispatchQueue.main.async hides the isolation from the compiler and drops the errors and cancellation a Task carries."
 include = ["**/*.swift"]
 
 [pattern]

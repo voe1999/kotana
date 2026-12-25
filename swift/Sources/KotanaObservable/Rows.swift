@@ -72,6 +72,9 @@ public struct Rows<Element: Mirrored & Identifiable>: Equatable, RandomAccessCol
         let before = source.filter { $0 < destination }.count
         ids = ids.enumerated().filter { !source.contains($0.offset) }.map(\.element)
         ids.insert(contentsOf: moving, at: destination - before)
+        for id in moving {
+            log.record(id)
+        }
     }
 
     func edited(since old: Rows) -> [Element.ID]? {
@@ -80,6 +83,22 @@ public struct Rows<Element: Mirrored & Identifiable>: Equatable, RandomAccessCol
 }
 
 extension Rows: Sendable where Element: Sendable, Element.ID: Sendable {}
+
+extension Rows: Codable where Element: Codable {
+    public init(from decoder: any Decoder) throws {
+        try self.init([Element](from: decoder))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        try Array(self).encode(to: encoder)
+    }
+}
+
+extension Rows: CustomReflectable {
+    public var customMirror: Swift.Mirror {
+        Swift.Mirror(self, unlabeledChildren: Array(self), displayStyle: .collection)
+    }
+}
 
 extension EditLog: Sendable where ID: Sendable {}
 

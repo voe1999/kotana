@@ -1,0 +1,20 @@
+message = "An actor keeps state that effects use, such as a cache or a connection pool, and says so: declare it `actor Name: EffectState`. App state lives in the store; an unmarked actor is state kept outside it, or a background queue, which a @concurrent function replaces."
+include = ["**/*.swift"]
+exclude = ["**/*Tests/**", "**/Tests/**", "**/*Tests.swift", "**/*TestSupport/**"]
+deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26.0", visionOS = "26.0", macCatalyst = "26.0" }
+
+[pattern]
+regex = '(?m)^[ \t]*(?:(?:@\w+(?:\([^)\n]*\))?|public|private|fileprivate|internal|package|final|distributed)\s+)*actor[ \t]+\w+'
+unless = '^[^{\n]*\bactor[ \t]+\w+[^{\n]*\bEffectState\b[^\n]*$'
+lang = "swift"
+
+[[example]]
+lang = "swift"
+bad = [
+  "actor ThumbnailCache {\n  var images: [URL: Data] = [:]\n}",
+  "@globalActor\nactor Indexer {\n  static let shared = Indexer()\n}",
+]
+good = [
+  "actor ThumbnailCache: EffectState {\n  var images: [URL: Data] = [:]\n}",
+  "for actor in actors { print(actor) }",
+]

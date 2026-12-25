@@ -1,4 +1,4 @@
-message = "Keep tasks structured. Start view work with .task {}, which is cancelled with the view, not a Task in onAppear. Run work for each element in a task group, not a Task per loop pass. Copy what a Task started in deinit needs into its capture list instead of capturing self, which the deinit is destroying. Make a stream with AsyncStream.makeStream(of:) instead of carrying the continuation out of its closure. Leave task priority unset."
+message = "Keep tasks structured. Start view work where it is cancelled with the view, not in a Task from onAppear: in an app with a store, a keyed effect the view's appear and disappear actions start and stop; elsewhere .task {}. Run work for each element in a task group, not a Task per loop pass. Copy what a Task started in deinit needs into its capture list instead of capturing self, which the deinit is destroying. Make a stream with AsyncStream.makeStream(of:) instead of carrying the continuation out of its closure. Leave task priority unset."
 include = ["**/*.swift"]
 
 [pattern]

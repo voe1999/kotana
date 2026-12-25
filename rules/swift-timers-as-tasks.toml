@@ -1,4 +1,4 @@
-message = "Repeat or delay work in a Task, not a Timer, a DispatchSource timer or asyncAfter: loop on try await clock.sleep(for:) with an injected clock, store the Task and cancel it when its owner goes away, or use .task {} in a view, which cancels itself; a view that redraws on a schedule uses TimelineView. A timer that must fire during scroll tracking needs the person's approval and a kotana-allow with the reason."
+message = "Repeat or delay work by looping on try await clock.sleep(for:) with an injected clock, not with a Timer, a DispatchSource timer or asyncAfter. In an app with a store, the loop is a keyed effect the reducer starts and stops; elsewhere it runs in a Task its owner stores and cancels. A view that redraws on a schedule uses TimelineView. A timer that must fire during scroll tracking needs the person's approval and a kotana-allow with the reason."
 include = ["**/*.swift"]
 
 [pattern]

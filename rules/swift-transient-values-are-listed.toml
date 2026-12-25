@@ -1,0 +1,19 @@
+message = "Transient holds only the SwiftUI values KotanaObservable lists, ScrollPosition, PresentationDetent and AttributedTextSelection: values the framework hands out through a binding, which the store keeps while the app runs but does not save. Any other value is Codable state."
+include = ["**/*.swift"]
+exclude = ["**/*Tests/**", "**/Tests/**", "**/*Tests.swift", "**/*TestSupport/**"]
+deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26.0", visionOS = "26.0", macCatalyst = "26.0" }
+
+[pattern]
+regex = '\b(?:extension[ \t]+[\w.]+|(?:struct|enum|class|actor)[ \t]+\w+)(?:<[^>\n]*>)?[ \t]*:[^{\n]*\bTransientValue\b'
+lang = "swift"
+
+[[example]]
+lang = "swift"
+bad = [
+  "extension Draft: TransientValue {\n  static var initial: Draft { Draft() }\n}",
+  "struct Cursor: Equatable, TransientValue {\n  static var initial: Cursor { Cursor() }\n}",
+]
+good = [
+  "public struct Transient<Value: TransientValue>: Equatable, Codable {}",
+  "@Mirrored\nstruct Reader: Codable {\n  var position = Transient<ScrollPosition>()\n}",
+]

@@ -35,12 +35,16 @@ Releases follow semantic versioning, and each one's notes are on the GitHub rele
      - `swift-structured-tasks` bans a `Task` in `onAppear`, a `Task` per loop pass, a `Task` in `deinit` that captures `self`, a stream continuation carried out of its closure, and task priorities.
      - `swift-async-not-callbacks`, `swift-timers-as-tasks` and `swift-no-combine` replace completion handlers, timers and `asyncAfter`, and Combine with async functions, tasks and async sequences.
      - `swift-notifications-as-sequences` reads notifications as async sequences from iOS 15 and macOS 12, and `swift-task-sleep-for` sleeps for a `Duration`.
-   - Swift state, which all lives in one store (see "State"):
-     - `swift-views-hold-no-state` bans `@State`, `@Binding`, `@Bindable`, `@AppStorage`, `@SceneStorage`, `@GestureState`, `@Query` and fetch requests in SwiftUI, and `swift-classes-hold-no-state` bans stored `var`s, property observers and delegates in every class: views, view controllers and cells, and the helper objects that would hold their state instead. It leaves out a `var` holding a framework object the class owns, declared with its type or built in place (a subview, child controller, layer, constraint, layout guide, data source, gesture recognizer, control, interaction, bar item, menu, animator, UIKit configuration, `@IBOutlet`, or AVFoundation or WebKit object), an `override var` that observes a property the framework sets, the `UITextInputTraits` a text input view declares, SwiftData `@Model` and `NSManagedObject` classes, actors, and test code. Callbacks, observation tokens, tasks and values stay banned; a reusable view takes `let send: (Action) -> Void` instead of a delegate. Both apply where the deployment target has Observation, iOS 17 or macOS 14 and later.
-     - `swift-state-in-the-store` keeps app state in KotanaObservable's `Store`: it bans `@Observable`, `ObservableObject`, `@Published`, `@StateObject`, `@ObservedObject`, `@EnvironmentObject`, `ObservationRegistrar` and hand-written `Observable` conformances, where the deployment target is iOS 17 or macOS 14 and later.
+   - Swift state, which all lives in one store (see "State"). Except for the last three, these rules apply where every platform the project declares targets OS 26 or later, as KotanaObservable requires:
+     - `swift-views-hold-no-state` bans `@State`, `@Binding`, `@Bindable`, `@AppStorage`, `@SceneStorage`, `@Query` and fetch requests in SwiftUI; `@GestureState`, `@FocusState` and `@Environment` stay.
+     - `swift-classes-hold-no-state` lets a class store only `let`s, `override var`s, `@IBOutlet` and `@NSManaged` properties, and the properties a framework protocol requires (a scene delegate's `window`, a content view's `configuration`, a text input's traits). Every other stored `var`, `lazy var` and `weak var`, and every property observer, is reported, in views, view controllers, cells and helper objects alike. SwiftData `@Model` and `NSManagedObject` classes and test code keep their vars.
+     - `swift-state-in-the-store` keeps app state in KotanaObservable's `Store`: it bans `@Observable`, `ObservableObject`, `@Published`, `@StateObject`, `@ObservedObject`, `@EnvironmentObject`, `ObservationRegistrar` and hand-written `Observable` conformances. Reading a framework's observable object, such as a `WebPage`, is fine.
+     - `swift-no-tasks` bans starting a `Task` in any form, and SwiftUI's `.task`: work is an effect the store runs. `swift-views-await-only-the-store` keeps a view's async closures, such as `.refreshable`, to `await store.send(action).finished`.
+     - `swift-no-deferred-work` bans queuing a block to run later: `async` and `sync` on a dispatch queue, global queues, `DispatchGroup`, `DispatchWorkItem`, operation queues and run-loop `perform`.
+     - `swift-no-global-state` bans stored `static var`s, top-level `var`s and mutable Foundation containers, `swift-actors-are-effect-state` has every actor declare `EffectState`, and `swift-transient-values-are-listed` keeps `TransientValue` to the values KotanaObservable lists.
      - `swift-equality-compares-values` bans an `==` or `hash(into:)` that compares identity (`===`, `ObjectIdentifier`), the box that would let an object pass for a value in state.
      - `swift-reducers-are-pure` keeps a `func reduce` from awaiting, starting tasks, reading the clock, making ids or random numbers, doing I/O, logging or sending.
-     - `swift-render-methods-have-no-effects` keeps `updateProperties()`, `updateConfiguration(using:)`, `draw(_:)` and `updateLayer()` to setting properties, and `swift-layout-methods-have-no-effects` lets the layout methods send a new size but not start tasks, dispatch, schedule timers or perform selectors later, themselves or through any function they call in the repository.
+     - `swift-render-methods-have-no-effects` keeps `updateProperties()`, `updateConfiguration(using:)`, `draw(_:)` and `updateLayer()` to setting properties, and `swift-layout-methods-have-no-effects` lets the layout methods send a quantized size but not start tasks, dispatch, schedule timers or perform selectors later.
    - TypeScript: tests that assert (`ts-tests-assert`), and with Effect, typed errors (`ts-effect-typed-errors`). State, in one Redux Toolkit store: `ts-redux-with-toolkit` bans hand-written Redux (reducer functions, `switch (action.type)`, `createStore`, `useSyncExternalStore` stores, imports from `redux`), `ts-components-hold-no-state` bans `useState`, `useReducer`, `useActionState`, `useOptimistic` and class component state, `ts-state-lives-in-the-store` bans second homes for state (MobX, Valtio, Jotai, Recoil, Zustand, signals, other query caches, form libraries, state-machine actors), and `ts-reducers-are-pure` keeps a slice's `reducers` and `extraReducers`, and `createReducer`, free of effects, leaving ids and times to `prepare` and fetching to `createAsyncThunk`.
 
    Every finding fails; there is no baseline to record existing ones in. Fix them, or, where the person who owns the code says a line is right, allow it (see "Allowing a line"). Vendored and generated code is not checked: mark its paths `linguist-vendored` or `linguist-generated` in the root `.gitattributes`, or keep a generated marker such as `@generated` or `Code generated` in a comment in the file's first five lines.
@@ -75,26 +79,28 @@ Releases follow semantic versioning, and each one's notes are on the GitHub rele
 
 The built-in state rules hold every repository to one shape: all state, a text field's contents and whether a sheet is open included, lives in one store and changes only through a pure reducer.
 
-On the web the store is Redux Toolkit's. In Swift it is `Store` from KotanaObservable, the Swift package in this repository:
+On the web the store is Redux Toolkit's. In Swift it is `Store` from KotanaObservable, the Swift package in this repository, for iOS 26, macOS 26, tvOS 26, watchOS 26 and visionOS 26:
 
 ```swift
 .package(url: "https://github.com/voe1999/kotana", from: "1.4.0")
 // in the target: .product(name: "KotanaObservable", package: "kotana")
+// for the UIKit helpers: .product(name: "KotanaUIKit", package: "kotana")
+// in the test target: .product(name: "KotanaObservableTesting", package: "kotana")
 ```
 
-The state is a struct marked `@Mirrored`; the reducer is a plain function:
+The state is a `Codable` struct marked `@Mirrored`, the reducer is a plain function, and the effects are a value that conforms to `Effects`:
 
 ```swift
 import KotanaObservable
 
 @Mirrored
-struct Note: Identifiable, Sendable {
+struct Note: Identifiable, Codable, Sendable {
   var id: Int
   var title: String
 }
 
 @Mirrored
-struct AppState: Sendable {
+struct AppState: Codable, Sendable {
   var query: String = ""
   @Nested var notes: Rows<Note> = Rows()
 }
@@ -117,30 +123,49 @@ func reduce(_ state: inout AppState, _ action: Action) -> [Effect] {
   }
 }
 
+struct LiveEffects: Effects {
+  let client: NotesClient
+
+  func perform(_ effect: Effect, send: Send<Action>) async {
+    switch effect {
+    case .search(let query):
+      await send(.loaded(await client.search(query)))
+    }
+  }
+}
+
 @main struct NotesApp: App {
-  let store = AppStore(AppState(), reduce: reduce, run: Effects.live)
+  let store = AppStore(AppState(), reduce: reduce, effects: LiveEffects(client: NotesClient()))
   var body: some Scene { WindowGroup { Search().environment(store) } }
 }
 ```
 
 - `@Mirrored` gives the struct an observable mirror, `store.state`, with one tracked, read-only property per field. `send(_:)` reduces a copy of the state, then writes into the mirror only the fields whose values changed, so a view or a UIKit method is updated only when a value it read has changed. An action that changes nothing updates nothing.
 - Every field needs a written type. A field whose type is itself `@Mirrored`, or an optional of one, is marked `@Nested` and gets its own mirror, so its fields are tracked one by one. Rows of `@Mirrored` values live in a `Rows`, also marked `@Nested`: `store.state.notes.all` changes only when rows are added, removed or moved, and each row's mirror only when that row changes. Leaving out `@Nested`, or keeping such values in an array or dictionary, is a deprecation warning that names the fix, and so a build error under `swift-warnings-are-errors`. So is a field whose type is a class, or an optional, array, dictionary or set of one: state holds values.
-- Objects stay out of state. A dependency the effects use, such as a client, is passed to the effects closure when the store is built and holds only `let`s. An object with a lifetime of its own, such as a player engine or a cache, lives in an actor the effects own, keyed by an id that state holds: the reducer opens it with `.keep(.open(id), key: id)` and closes it with `.stop(id)`, and the work streams what changes in it back as actions. An object that is shown, such as a web view or a player layer, belongs to the view that shows it, which sets it from `store.state` and sends what happens to it as actions.
-- A view takes `@Environment(AppStore.self) private var store`, reads `store.state`, and passes a row's mirror, such as `RowView(note: note)`, to the view that shows it. A control's binding is `store.binding(\.query, send: Action.queryChanged)`, built in the view that shows the control, since making it reads the field. `@FocusState` is the one wrapper left, as SwiftUI offers focus no other way; mirror it into the store.
-- A UIKit view controller keeps its subviews in `let`, or in a `var` when it replaces them, such as a web view built when a page opens, sends an action from each control's handler, and sets its views from `store.state` in `updateProperties()` (iOS 26), where UIKit tracks what it reads and calls it again when that changes. On iOS 18 it reads in `viewWillLayoutSubviews()` with `UIObservationTrackingEnabled` set in the Info.plist, and on iOS 17 in `withObservationTracking(_:onChange:)`, which it calls again from `onChange`. To act on a new size, a layout method sends it, `store.send(.resized(width: view.bounds.width))`; an unchanged width updates nothing, and the view relays out where it reads `store.state.width`, which UIKit runs again after the layout pass. A collection view layout invalidates itself on a bounds change.
-- The time, a new id or a random value enters the reducer through an action. The effects, run by the store, do the I/O and answer with actions. `run:` answers each effect with at most one action. `effects:` gets each effect with a `send`, and calls `await send(action)` as often as it needs, for a streamed response, progress, a subscription or a timer:
+- State is `Codable`, so it can be saved and restored, and it holds no object or closure. A value SwiftUI hands out only through a binding, a `ScrollPosition`, `PresentationDetent` or `AttributedTextSelection`, is a `Transient` field: the store keeps it while the app runs, and it encodes nothing and decodes to its initial value. In debug builds the store checks, with `Mirror`, that the state it starts with holds no object and that no action it is sent holds a closure. It logs each finding as a fault, and in a test marked `@Test(.storeChecks)`, from KotanaObservableTesting, each finding is a recorded issue.
+- The time, a new id or a random value enters the reducer through an action. The effects do the I/O. Their dependencies, such as a client, are `let`s of the `Effects` value, so a test passes another one. `perform(_:send:)` gets each effect and calls `await send(action)` as often as it needs, for a streamed response, progress, a subscription or a timer:
 
   ```swift
-  let store = Store(Chat(), reduce: reduce, effects: { effect, send in
-      guard case .ask(let prompt) = effect else { return }
-      for await token in model.answer(prompt) {
-          await send(.token(token))
+  struct Answers: Effects {
+      let model: Model
+
+      func perform(_ effect: Effect, send: Send<Action>) async {
+          guard case .ask(let prompt) = effect else { return }
+          for await token in model.answer(prompt) {
+              await send(.token(token))
+          }
       }
-  })
+  }
   ```
 
-  Each effect runs in a task the store owns, and a stopped effect's later sends are dropped. With `Effect` as `Keyed<Work, Key>` and `keyed:`, the reducer says how long work lives: `.run(work)` runs alongside the rest, `.replace(work, key:)` stops the running work with that key and starts once it has finished, `.keep(work, key:)` starts only when nothing with that key runs, and `.stop(key)` stops it, so the reducer stops a download or a subscription by returning a value. The store stops its effects when it goes away.
-- Code that is not a view reads the current value from `store.value`, or, from iOS 26 and macOS 26, a stream of changes from `Observations { store.state.query }`.
+  Each effect runs in a task the store owns, and a stopped effect's later sends are dropped. With `Effect` as `Keyed<Work, Key>` and `keyed:`, the reducer says how long work lives: `.run(work)` runs alongside the rest, `.replace(work, key:)` stops the running work with that key and starts once it has finished, `.keep(work, key:)` starts only when nothing with that key runs, and `.stop(key)` stops it, so the reducer stops a download or a subscription by returning a value. The store stops its effects when it goes away. App code starts no `Task` of its own: inside an effect, `async let` and task groups run work side by side, and state an effect keeps between runs, such as a cache or a connection pool, lives in an actor marked `EffectState`.
+- `send(_:)` returns once the action is reduced. `await store.send(.refresh).finished` waits until the effects that action started have ended, or, for `.keep`, the one already running under its key. It is how `.refreshable`, an App Intent's `perform()` or a background task's handler waits for its work. Cancelling the waiting task ends the wait, not the effects: only the reducer stops them, with `.stop(key)`.
+- An object a view shows that has a life of its own, such as a `WebPage` or an `AVPlayer`, is a `MainActorResource`: `make(_:)` builds it for an id, and `events(of:)` streams what happens to it. The store keeps one for each id its state lists, `resources: [.resource(Pages(), ids: { Set($0.openPages) }, events: Action.page)]`, and releases it when the id leaves the state, so opening and closing a page is a change of state. A view reads it with `store.resource(Pages.self, id)`, and is updated when that object appears or goes away; it reads the object's own observable properties, such as a page's progress, directly. An effect uses it with `await send.withResource(Pages.self, id) { page in page.load(request) }`, on the main actor, without keeping it. An object only effects use, such as a socket, stays inside a keyed effect.
+- A view takes `@Environment(AppStore.self) private var store`, reads `store.state`, and passes a row's mirror, such as `RowView(note: note)`, to the view that shows it. A control's binding is `store.binding(\.query, send: Action.queryChanged)`, built in the view that shows the control, since making it reads the field. `@GestureState` and `@FocusState` stay, for what SwiftUI tracks during a gesture and for focus.
+- Animation is a transition to the state an action leads to, and the store holds only the end state. `store.send(.expand, animation: .spring)` sends inside `withAnimation`, so the SwiftUI views that read what changed animate, and only they are updated; an effect calls `send(.expand, animation: .spring)`. A UIKit view animates with KotanaUIKit's `store.send(.expand, animating: .spring(duration: 0.4))`, which sends inside `UIView.animate` with `.flushUpdates`, so the `updateProperties()` that read what changed run inside the animation. Each animates only its own toolkit's views. A phase or keyframe animator takes its trigger value from the store.
+- The store holds what scrolling means, not where it is: the top item's id, through `scrollPosition(id:)` bound to the store, a threshold as a `Bool` from `onScrollGeometryChange(for:)`, a target to scroll to. SwiftUI writes the top id once for each item that passes, not once per frame. Offsets, gesture translation and animation progress stay in the framework, and a slider binds to the store with a `step`.
+- A UIKit view controller keeps its subviews, constraints and data source in `let`s built in `init`, sends an action from each control's handler, and sets its views from `store.state` in `updateProperties()`, where UIKit tracks what it reads and calls it again when that changes. It presents the controller for the id in state with KotanaUIKit's `Presenter`, from `updateProperties()`: `presenter.show(store.state.editing, from: self) { id in EditorViewController(store: store, id: id) }`, and a swipe down calls the closure given to `Presenter(dismissed:)`, which sends the action that clears the id. Size that only places views stays in layout. Size that changes what the screen shows is sent quantized, `store.send(.resized(columns: columns(for: view.bounds.width)))`, and an unchanged value updates nothing. A collection view layout invalidates itself on a bounds change.
+- Code that is not a view reads the current value from `store.value`, or a stream of changes from `Observations { store.state.query }`.
 - On the web, the store is Redux Toolkit's: `createSlice` for each part of the state, `configureStore` for the one store, `prepare` callbacks for ids and times, `createAsyncThunk` or RTK Query for server data, listener middleware for reactions, and `useSelector` and `useDispatch` in components. Forms and machines are slice state too.
 
 ## Commands
@@ -311,8 +336,6 @@ outside = ["function_declaration", "init_declaration", "lambda_literal", "class_
 ```
 
 A match that starts where an item starts, such as a `func` at the start of a method, is outside that item. `outside_marker` narrows `outside` to the items whose head matches it, so `outside = ["method_definition", "pair"]` with `outside_marker = '^prepare\b'` lets a Redux Toolkit `prepare` callback inside `reducers` make ids. `marker_unless` leaves out the items whose head matches it, such as `marker = '\bclass\s+\w+'` with `marker_unless = '@Model\b'`.
-
-`through_calls` lists the kinds of function, such as `["function_declaration"]`, whose calls a `[pattern]` follows: a call is reported when the function it reaches, declared in the repository, matches the pattern itself or calls one that does, at any depth. A call is followed when its target is known: a function or method of the enclosing type called bare or on `self`, a static method called on a type, or a method called on a stored property whose type is written or built in place, such as `let tracker = WidthTracker()`. A call on anything else, such as a framework type or a local value, is not followed. The marked items themselves are checked directly, not followed.
 
 `unless` states the exceptions a `regex` cannot, since it has no lookahead: a match is dropped when the lines it spans also match `unless`. With `regex = '(?m)^[ \t]*var[ \t]+\w+'`, `unless = '^[^:=]*:[ \t]*[A-Z]\w*View\??[ \t]*$'` lets `var header: HeaderView?` through and still reports `var count = 0`. `unless` reads whole lines, from the start of the line where the match starts to the end of the line where it ends; a match ending in a newline does not reach the next line. Skipped comments are blanked first, so a comment cannot carry the exception. Anchor `unless` with `^` and `$`, and spell out what must follow the exempt text, or other code on the line slips through with it. Every match on a line that matches `unless` is dropped. `unless` belongs to `[pattern]`.
 

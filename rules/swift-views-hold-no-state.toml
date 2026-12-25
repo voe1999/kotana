@@ -1,9 +1,9 @@
-message = "All state lives in the store, view state included: a view reads store.state and calls store.send(_:) for every change, with no @State, @Binding, @Bindable, @AppStorage, @SceneStorage, @GestureState, @Query or fetch request of its own. The app's root keeps the store in a `let` and passes it through .environment(store); a control takes a binding built from the store in the view that shows it, such as store.binding(\\.query, send: Action.queryChanged)."
+message = "All state lives in the store, view state included: a view reads store.state and calls store.send(_:) for every change, with no @State, @Binding, @Bindable, @AppStorage, @SceneStorage, @Query or fetch request of its own. The app's root keeps the store in a `let` and passes it through .environment(store); a control takes a binding built from the store in the view that shows it, such as store.binding(\\.query, send: Action.queryChanged). A value SwiftUI hands out only through a binding and that cannot be saved, such as a ScrollPosition, is a Transient field in state. What the framework tracks during a gesture or for focus stays in @GestureState and @FocusState."
 include = ["**/*.swift"]
-deployment_target = { iOS = "17.0", macOS = "14.0", tvOS = "17.0", watchOS = "10.0", visionOS = "1.0", macCatalyst = "17.0" }
+deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26.0", visionOS = "26.0", macCatalyst = "26.0" }
 
 [pattern]
-regex = '@(?:State|Binding|Bindable|AppStorage|SceneStorage|GestureState|Query|FetchRequest|SectionedFetchRequest)\b'
+regex = '@(?:State|Binding|Bindable|AppStorage|SceneStorage|Query|FetchRequest|SectionedFetchRequest)\b'
 
 [[example]]
 lang = "swift"
@@ -13,10 +13,11 @@ bad = [
   "struct Editor: View { @Bindable var note: Note }",
   "struct Shelf: View { @Query var books: [Book] }",
   "struct Root: View { @AppStorage(\"theme\") var theme = \"light\" }",
-  "@main struct Reader: App { @State private var store = Store(Library(), reduce: reduce, run: Effects.live) }",
+  "@main struct Reader: App { @State private var store = Store(Library(), reduce: reduce, effects: LiveEffects()) }",
 ]
 good = [
   "struct Search: View {\n  @Environment(LibraryStore.self) private var store\n  var body: some View {\n    TextField(\"Search\", text: store.binding(\\.query, send: Action.queryChanged))\n  }\n}",
-  "@main struct Reader: App {\n  let store = Store(Library(), reduce: reduce, run: Effects.live)\n  var body: some Scene { WindowGroup { Root().environment(store) } }\n}",
+  "@main struct Reader: App {\n  let store = Store(Library(), reduce: reduce, effects: LiveEffects())\n  var body: some Scene { WindowGroup { Root().environment(store) } }\n}",
   "struct Field: View {\n  @FocusState private var focused: Bool\n  @Environment(LibraryStore.self) private var store\n}",
+  "struct Card: View {\n  @GestureState private var drag = CGSize.zero\n}",
 ]

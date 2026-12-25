@@ -6,7 +6,6 @@ use crate::deployment::{DeploymentTargets, meets};
 use crate::file_checks::{allowed_names_present, check_paths, check_source};
 use crate::finding::{AllowDirectives, AllowState, Finding};
 use crate::layers::check_dependencies;
-use crate::reach::{Reach, reached_functions};
 use crate::rule::{Check, Rule, SignalsCheck};
 use crate::signal_checks::check_signals;
 use crate::source::{Project, SourceFile, SyntaxTree, example_extension, under_any};
@@ -43,13 +42,7 @@ pub(crate) fn prove(rule: &Rule, directives: &AllowDirectives) -> Vec<String> {
             match &rule.check {
                 Check::Layers(_) | Check::Forbid(_) | Check::Unique(_) => Vec::new(),
                 Check::Signals(limits) => check_signals(rule, limits, &[file]),
-                _ => {
-                    let tree = file.parse();
-                    let parsed = [(file, tree)];
-                    let reach = reach_of(&[rule], |_| parsed.iter().collect());
-                    let (file, tree) = &parsed[0];
-                    check_file(rule, file, tree.as_ref(), directives, &existing, &reach)
-                }
+                _ => check_file(rule, &file, file.parse().as_ref(), directives, &existing),
             }
         };
         for (index, bad) in example.bad.iter().enumerate() {
@@ -83,25 +76,12 @@ fn check_file(
     tree: Option<&SyntaxTree>,
     directives: &AllowDirectives,
     existing: &[String],
-    reach: &Reach,
 ) -> Vec<Finding> {
     match &rule.check {
         Check::Terms(terms) => check_terms(rule, terms, file, tree),
         Check::Exists(exists) => check_exists(rule, exists, file, tree, existing),
-        _ => check_source(rule, file, tree, directives, reach),
+        _ => check_source(rule, file, tree, directives),
     }
-}
-
-fn reach_of<'files>(rules: &[&Rule], files: impl Fn(&Rule) -> Vec<&'files (SourceFile, Option<SyntaxTree>)>) -> Reach {
-    let mut reach = Reach::new();
-    for rule in rules {
-        if let Check::Pattern(pattern) = &rule.check
-            && !pattern.through_calls.is_empty()
-        {
-            reach.insert(rule.id.clone(), reached_functions(pattern, &files(rule)));
-        }
-    }
-    reach
 }
 
 pub(crate) fn run_check(project: &Project, rules: &[Rule], scope: &Scope) -> Result<CheckReport> {
@@ -132,15 +112,7 @@ pub(crate) fn run_check(project: &Project, rules: &[Rule], scope: &Scope) -> Res
         files_seen,
         allowed_names_seen,
         loaded,
-    } = check_each_file(
-        project,
-        &source_rules,
-        &paths,
-        &directives,
-        &existing,
-        &deployments,
-        &all_paths,
-    );
+    } = check_each_file(project, &source_rules, &paths, &directives, &existing, &deployments);
     for rule in rules {
         let in_scope = |finding: &Finding| match scope {
             Scope::Everything => true,
@@ -213,30 +185,7 @@ fn check_each_file<'rules>(
     directives: &AllowDirectives,
     existing: &[String],
     deployments: &Option<DeploymentTargets>,
-    all_paths: &[String],
 ) -> FilePass<'rules> {
-    let reaching: Vec<&Rule> = source_rules
-        .iter()
-        .copied()
-        .filter(|rule| matches!(&rule.check, Check::Pattern(pattern) if !pattern.through_calls.is_empty()))
-        .collect();
-    let parsed: Vec<(SourceFile, Option<SyntaxTree>)> = if reaching.is_empty() {
-        Vec::new()
-    } else {
-        all_paths
-            .iter()
-            .filter(|path| reaching.iter().any(|rule| rule.governs(path)))
-            .filter_map(|path| project.read(path))
-            .filter(|file| !file.is_generated())
-            .map(|file| {
-                let tree = file.parse();
-                (file, tree)
-            })
-            .collect()
-    };
-    let reach = reach_of(&reaching, |rule| {
-        parsed.iter().filter(|(file, _)| rule.governs(&file.path)).collect()
-    });
     let mut pass = FilePass {
         findings: Vec::new(),
         files_seen: BTreeSet::new(),
@@ -260,7 +209,7 @@ fn check_each_file<'rules>(
         for rule in governing {
             pass.files_seen.insert(rule.id.as_str());
             pass.findings
-                .extend(check_file(rule, &file, tree.as_ref(), directives, existing, &reach));
+                .extend(check_file(rule, &file, tree.as_ref(), directives, existing));
             if let Check::Names(names) = &rule.check
                 && !names.allowed_names.is_empty()
             {

@@ -9,6 +9,12 @@ const STATE_RULES: &[&str] = &[
     "swift-layout-methods-have-no-effects",
     "swift-classes-hold-no-state",
     "swift-render-methods-have-no-effects",
+    "swift-no-tasks",
+    "swift-no-deferred-work",
+    "swift-actors-are-effect-state",
+    "swift-no-global-state",
+    "swift-views-await-only-the-store",
+    "swift-transient-values-are-listed",
     "ts-components-hold-no-state",
     "ts-state-lives-in-the-store",
     "ts-reducers-are-pure",
@@ -21,7 +27,7 @@ import PackageDescription
 let package = Package(
   name: "App",
   platforms: [.iOS(.v26), .macOS(.v26)],
-  dependencies: [.package(url: "https://github.com/voe1999/kotana", from: "1.3.0")],
+  dependencies: [.package(url: "https://github.com/voe1999/kotana", from: "2.0.0")],
   targets: [
     .executableTarget(
       name: "App",
@@ -36,22 +42,23 @@ let package = Package(
 const LOGIC: &str = r#"import KotanaObservable
 
 @Mirrored
-struct Note: Identifiable, Sendable {
+struct Note: Identifiable, Codable, Sendable {
   var id: Int
   var title: String
 }
 
 @Mirrored
-struct AppState: Sendable {
+struct AppState: Codable, Sendable {
   var query: String = ""
   @Nested var notes: Rows<Note> = Rows()
-  var width: Double = 0
+  var columns: Int = 1
 }
 
 enum Action: Sendable {
   case queryChanged(String)
   case loaded([Note])
-  case resized(Double)
+  case resized(columns: Int)
+  case refresh
 }
 
 enum Effect: Sendable, Equatable {
@@ -68,17 +75,31 @@ func reduce(_ state: inout AppState, _ action: Action) -> [Effect] {
   case .loaded(let notes):
     state.notes = Rows(notes)
     return []
-  case .resized(let width):
-    state.width = width
+  case .resized(let columns):
+    state.columns = columns
     return []
+  case .refresh:
+    return [.search(state.query)]
   }
 }
 
-enum Effects {
-  static let live: @Sendable (Effect) async -> Action? = { effect in
+actor SearchCache: EffectState {
+  var results: [String: [Note]] = [:]
+
+  func notes(for query: String) -> [Note]? { results[query] }
+
+  func keep(_ notes: [Note], for query: String) { results[query] = notes }
+}
+
+struct LiveEffects: Effects {
+  let cache = SearchCache()
+
+  func perform(_ effect: Effect, send: Send<Action>) async {
     switch effect {
     case .search(let query):
-      return .loaded([Note(id: 1, title: query)])
+      let notes = await cache.notes(for: query) ?? [Note(id: 1, title: query)]
+      await cache.keep(notes, for: query)
+      await send(.loaded(notes))
     }
   }
 }
@@ -89,14 +110,18 @@ import SwiftUI
 import UIKit
 
 @main struct NotesApp: App {
-  let store = AppStore(AppState(), reduce: reduce, run: Effects.live)
+  let store = AppStore(AppState(), reduce: reduce, effects: LiveEffects())
   var body: some Scene { WindowGroup { Search().environment(store) } }
 }
 
 struct Search: View {
   @Environment(AppStore.self) private var store
   var body: some View {
-    TextField("Search", text: store.binding(\.query, send: Action.queryChanged))
+    VStack {
+      TextField("Search", text: store.binding(\.query, send: Action.queryChanged))
+      List(store.state.notes.ids, id: \.self) { id in Text(store.state.notes[id: id]?.title ?? "") }
+        .refreshable { await store.send(.refresh).finished }
+    }
   }
 }
 
@@ -119,7 +144,7 @@ final class SearchViewController: UIViewController {
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    store.send(.resized(view.bounds.width))
+    store.send(.resized(columns: view.bounds.width > 600 ? 2 : 1))
   }
 
   override func updateProperties() {
@@ -208,6 +233,10 @@ fn state_kept_outside_the_store_or_changed_outside_the_reducer_is_reported() {
             ),
         )
         .write(
+            "Sources/App/Cache.swift",
+            "import Foundation\n\nactor Cache {\n  var hits = 0\n}\n\nenum Shared {\n  @MainActor static var token = \"\"\n}\n\nlet queue = DispatchQueue(label: \"cache\")\n\nfunc warm() {\n  queue.async { print(1) }\n}\n",
+        )
+        .write(
             "Sources/App/Session.swift",
             "import Observation\n\n@Observable final class Session {\n  var token = \"\"\n}\n",
         )
@@ -220,14 +249,22 @@ fn state_kept_outside_the_store_or_changed_outside_the_reducer_is_reported() {
                 )
                 .replace(
                     "  private let field = UITextField()\n",
-                    "  private let field = UITextField()\n  private var rows: [Note] = []\n",
+                    "  private let field = UITextField()\n  private var rows: [Note] = []\n  private lazy var taps = 0\n",
+                )
+                .replace(
+                    ".refreshable { await store.send(.refresh).finished }",
+                    ".refreshable { await client.reload() }",
+                )
+                .replace(
+                    "    super.viewDidLoad()\n",
+                    "    super.viewDidLoad()\n    Task { await store.send(.refresh).finished }\n",
                 )
                 .replace(
                     "    super.updateProperties()\n",
                     "    super.updateProperties()\n    store.send(.queryChanged(\"\"))\n",
                 )
                 .replace(
-                    "    store.send(.resized(view.bounds.width))\n",
+                    "    store.send(.resized(columns: view.bounds.width > 600 ? 2 : 1))\n",
                     "    DispatchQueue.main.async { self.view.setNeedsLayout() }\n",
                 ),
         )
@@ -257,13 +294,19 @@ fn state_kept_outside_the_store_or_changed_outside_the_reducer_is_reported() {
     assert_eq!(
         state_findings(&outcome),
         [
-            "Sources/App/Logic.swift:35 swift-reducers-are-pure",
+            "Sources/App/Cache.swift:14 swift-no-deferred-work",
+            "Sources/App/Cache.swift:3 swift-actors-are-effect-state",
+            "Sources/App/Cache.swift:8 swift-no-global-state",
+            "Sources/App/Logic.swift:36 swift-reducers-are-pure",
             "Sources/App/Session.swift:3 swift-state-in-the-store",
             "Sources/App/Session.swift:4 swift-classes-hold-no-state",
             "Sources/App/Views.swift:12 swift-views-hold-no-state",
-            "Sources/App/Views.swift:21 swift-classes-hold-no-state",
-            "Sources/App/Views.swift:38 swift-layout-methods-have-no-effects",
-            "Sources/App/Views.swift:43 swift-render-methods-have-no-effects",
+            "Sources/App/Views.swift:17 swift-views-await-only-the-store",
+            "Sources/App/Views.swift:25 swift-classes-hold-no-state",
+            "Sources/App/Views.swift:26 swift-classes-hold-no-state",
+            "Sources/App/Views.swift:38 swift-no-tasks",
+            "Sources/App/Views.swift:44 swift-layout-methods-have-no-effects",
+            "Sources/App/Views.swift:49 swift-render-methods-have-no-effects",
             "web/src/Search.tsx:6 ts-components-hold-no-state",
             "web/src/legacy.ts:1 ts-redux-with-toolkit",
             "web/src/notes.ts:9 ts-reducers-are-pure",
@@ -275,12 +318,12 @@ fn state_kept_outside_the_store_or_changed_outside_the_reducer_is_reported() {
 }
 
 #[test]
-fn the_view_state_rules_wait_for_a_deployment_target_with_observation() {
+fn the_swift_state_rules_wait_for_os_26() {
     let fixture = Fixture::new();
     app(&fixture)
         .write(
             "Package.swift",
-            &PACKAGE.replace(".iOS(.v26), .macOS(.v26)", ".iOS(.v16)"),
+            &PACKAGE.replace(".iOS(.v26), .macOS(.v26)", ".iOS(.v18), .macOS(.v15)"),
         )
         .write(
             "Sources/App/Views.swift",

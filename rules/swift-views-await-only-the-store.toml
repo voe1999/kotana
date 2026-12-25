@@ -1,0 +1,22 @@
+message = "A view does no async work of its own. In an async closure a framework hands it, such as .refreshable or a UIKit async handler, the only await is on the store, `await store.send(.refresh).finished`, which returns when the effects that action started have ended. The work itself is an effect."
+include = ["**/*.swift"]
+exclude = ["**/*Tests/**", "**/Tests/**", "**/*Tests.swift", "**/*TestSupport/**"]
+deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26.0", visionOS = "26.0", macCatalyst = "26.0" }
+
+[pattern]
+regex = '\bawait\b'
+unless = '^[^\n]*\bawait[ \t]+(?:\w+\.)*send[ \t]*\((?:[^()\n]|\((?:[^()\n]|\([^()\n]*\))*\))*\)[ \t]*\.finished\b[ \t)}]*$'
+lang = "swift"
+within = "class_declaration"
+marker = '\bstruct\s+\w+(?:<[^>\n]*>)?\s*:[^{]*\b(?:View|App|Scene)\b|\bclass\s+\w+(?:<[^>\n]*>)?\s*:\s*(?:UIKit\.|AppKit\.)?(?:UI|NS)\w+'
+
+[[example]]
+lang = "swift"
+bad = [
+  "struct NoteList: View {\n  var body: some View {\n    List {}\n      .refreshable { await client.reload() }\n  }\n}",
+  "final class FeedViewController: UIViewController {\n  func reload() async {\n    render(await client.notes())\n  }\n}",
+]
+good = [
+  "struct NoteList: View {\n  @Environment(NotesStore.self) private var store\n  var body: some View {\n    List {}\n      .refreshable { await store.send(.refresh).finished }\n  }\n}",
+  "struct Reload: Effects {\n  func perform(_ work: Work, send: Send<Action>) async {\n    await send(.loaded(await client.notes()))\n  }\n}",
+]

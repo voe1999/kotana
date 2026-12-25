@@ -2,20 +2,20 @@ import KotanaObservable
 import Testing
 
 @Mirrored
-struct Note: Identifiable {
+struct Note: Identifiable, Codable {
     var id: Int
     var title: String
     var done: Bool = false
 }
 
 @Mirrored
-struct Profile {
+struct Profile: Codable {
     var name: String
     var bio: String = ""
 }
 
 @Mirrored
-struct Library {
+struct Library: Codable {
     var query: String = ""
     @Nested var profile: Profile = Profile(name: "Ada")
     @Nested var selected: Note? = nil
@@ -36,6 +36,16 @@ enum Action: Sendable {
 
 enum Effect: Sendable, Equatable {
     case load
+}
+
+struct Ignore<Work: Sendable, Action: Sendable>: Effects {
+    func perform(_ work: Work, send: Send<Action>) async {}
+}
+
+struct Loader: Effects {
+    func perform(_ work: Effect, send: Send<Action>) async {
+        await send(.queryChanged("loaded"))
+    }
 }
 
 func reduce(_ library: inout Library, _ action: Action) -> [Effect] {
@@ -111,7 +121,7 @@ func woken(after action: Action, in store: Store<Library, Action, Effect>) async
 
 @MainActor
 func library() -> Store<Library, Action, Effect> {
-    Store(Library(), reduce: reduce, run: { _ in nil })
+    Store(Library(), reduce: reduce, effects: Ignore())
 }
 
 @MainActor
@@ -160,7 +170,7 @@ func anActionSentWhileReducingIsReducedAfterTheCurrentOne() {
             later.store?.send(.renamed("Grace"))
         }
         return reduce(&library, action)
-    }, run: { _ in nil })
+    }, effects: Ignore())
     later.store = store
     store.send(.queryChanged("a"))
     #expect(store.value.query == "a")
@@ -187,9 +197,7 @@ func theMirrorFollowsEveryChange() {
 @MainActor
 @Test
 func anEffectsAnswerIsSentBackToTheStore() async {
-    let store = Store(Library(), reduce: reduce, run: { effect in
-        effect == .load ? .queryChanged("loaded") : nil
-    })
+    let store = Store(Library(), reduce: reduce, effects: Loader())
     let state = store.state
     await confirmation { changed in
         await withCheckedContinuation { (finished: CheckedContinuation<Void, Never>) in
@@ -252,7 +260,7 @@ func historyStore() -> Store<Library, History, Effect> {
             }
         }
         return []
-    }, run: { _ in nil })
+    }, effects: Ignore())
 }
 
 @MainActor
@@ -285,4 +293,28 @@ func rowsEditedPastTheLogsLimitStillUpdateTheirMirror() async {
     #expect(await titlesWoken(after: .retitledMany(1500), in: store) == ["note1.title"])
     #expect(store.state.notes[id: 1]?.title == "round 1499")
     #expect(await titlesWoken(after: .retitled(2, "zwei"), in: store) == ["note2.title"])
+}
+
+enum Reorder: Sendable {
+    case moved(from: Int, to: Int)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aMovedRowReachesTheMirrorsOrderAndWakesOnlyItsReaders() async {
+    let store = Store<Library, Reorder, Effect>(Library(), reduce: { library, action in
+        if case .moved(let from, let to) = action {
+            library.notes.move(fromOffsets: [from], toOffset: to)
+        }
+        return []
+    }, effects: Ignore())
+    let readers = Readers()
+    let state = store.state
+    readers.watch("all") { _ = state.notes.all }
+    readers.watch("ids") { _ = state.notes.ids }
+    readers.watch("row 1") { _ = state.notes[id: 1]?.title }
+    store.send(.moved(from: 0, to: 2))
+    #expect(await readers.settled() == ["all", "ids"])
+    #expect(store.state.notes.ids == [2, 1])
+    #expect(store.state.notes.all.map(\.title) == ["two", "one"])
 }
