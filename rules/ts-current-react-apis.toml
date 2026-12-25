@@ -1,0 +1,24 @@
+message = "Use current React: pass `ref` as a prop instead of forwardRef, render `<Context value>` instead of `<Context.Provider>`, read a context with `use(Context)`, type refs as RefObject, render <title> and <meta> instead of react-helmet, give props default parameters instead of defaultProps, type them with TypeScript instead of prop-types, test with Testing Library instead of react-test-renderer, and pass data and callbacks as props instead of reading or cloning children with Children and cloneElement. createRef is the class form of useRef."
+include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
+exclude = ["**/*.d.ts"]
+
+[pattern]
+regex = '''\bforwardRef\s*[<(]|\bChildren\.(?:map|forEach|count|only|toArray)\s*\(|\bcloneElement\s*\(|\bcreateRef\s*[<(]|<\s*(?:\w+\.)*\w*Context\.Provider\b|\buseContext\s*[<(]|\bMutableRefObject\b|\buseFormState\s*[<(]|\.(?:defaultProps|propTypes)\s*=|(?:\bfrom|\bimport|\brequire\s*\()\s*['"](?:react-test-renderer|react-helmet(?:-async)?|prop-types)(?:/[^'"]*)?['"]'''
+
+[[example]]
+lang = "tsx"
+bad = [
+  "const Field = forwardRef<HTMLInputElement, Props>((props, ref) => <input ref={ref} {...props} />);",
+  "<ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>",
+  "const theme = useContext(ThemeContext);",
+  "Button.defaultProps = { size: \"medium\" };",
+  "import { Helmet } from \"react-helmet-async\";",
+  "{Children.map(children, (child) => cloneElement(child, { selected }))}",
+  "const field = createRef<HTMLInputElement>();",
+]
+good = [
+  "function Field({ ref, ...props }: Props & { ref?: Ref<HTMLInputElement> }) {\n  return <input ref={ref} {...props} />;\n}",
+  "<ThemeContext value={theme}>{children}</ThemeContext>",
+  "const theme = use(ThemeContext);",
+  "<Tooltip.Provider delayDuration={200}>{children}</Tooltip.Provider>",
+]

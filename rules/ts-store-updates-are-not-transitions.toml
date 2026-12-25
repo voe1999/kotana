@@ -1,0 +1,17 @@
+message = "A store update cannot be a Transition: react-redux reads the store with useSyncExternalStore, so React renders a dispatch as a blocking update even inside startTransition, and <ViewTransition> does not animate it. To animate a change, read it with `useDeferredValue(useSelector(select))`: the deferred render is a Transition. Pick the animation from state with the `enter`, `exit` and `update` props instead of addTransitionType."
+include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
+exclude = ["**/*.d.ts"]
+
+[pattern]
+regex = '\b(?:startTransition|addTransitionType)\s*\(\s*[^)\s]'
+
+[[example]]
+lang = "tsx"
+bad = [
+  "startTransition(() => dispatch(slideShown(index)));",
+  "React.startTransition(() => {\n  addTransitionType(\"next\");\n  dispatch(nextSlide());\n});",
+]
+good = [
+  "function Lane() {\n  const startTransition = () => dispatch(laneMoved());\n  return <button onClick={() => startTransition()} />;\n}",
+  "function Slide() {\n  const slide = useDeferredValue(useSelector(selectSlide));\n  return <ViewTransition key={slide.id} enter={slide.direction}><Card slide={slide} /></ViewTransition>;\n}",
+]

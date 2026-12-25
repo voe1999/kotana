@@ -134,12 +134,39 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
         include_str!("../rules/tests-name-the-error.toml"),
     ),
     (
+        "ts-components-do-no-io",
+        include_str!("../rules/ts-components-do-no-io.toml"),
+    ),
+    (
         "ts-components-hold-no-state",
         include_str!("../rules/ts-components-hold-no-state.toml"),
     ),
     (
+        "ts-components-set-no-timers",
+        include_str!("../rules/ts-components-set-no-timers.toml"),
+    ),
+    (
+        "ts-components-stay-in-react",
+        include_str!("../rules/ts-components-stay-in-react.toml"),
+    ),
+    (
+        "ts-current-react-apis",
+        include_str!("../rules/ts-current-react-apis.toml"),
+    ),
+    (
         "ts-effect-typed-errors",
         include_str!("../rules/ts-effect-typed-errors.toml"),
+    ),
+    (
+        "ts-function-components",
+        include_str!("../rules/ts-function-components.toml"),
+    ),
+    ("ts-no-effect-hooks", include_str!("../rules/ts-no-effect-hooks.toml")),
+    ("ts-no-module-state", include_str!("../rules/ts-no-module-state.toml")),
+    ("ts-no-raw-html", include_str!("../rules/ts-no-raw-html.toml")),
+    (
+        "ts-react-compiler-memoizes",
+        include_str!("../rules/ts-react-compiler-memoizes.toml"),
     ),
     (
         "ts-reducers-are-pure",
@@ -150,8 +177,20 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
         include_str!("../rules/ts-redux-with-toolkit.toml"),
     ),
     (
+        "ts-selectors-return-stable-values",
+        include_str!("../rules/ts-selectors-return-stable-values.toml"),
+    ),
+    (
         "ts-state-lives-in-the-store",
         include_str!("../rules/ts-state-lives-in-the-store.toml"),
+    ),
+    (
+        "ts-store-checks-stay-on",
+        include_str!("../rules/ts-store-checks-stay-on.toml"),
+    ),
+    (
+        "ts-store-updates-are-not-transitions",
+        include_str!("../rules/ts-store-updates-are-not-transitions.toml"),
     ),
     ("ts-tests-assert", include_str!("../rules/ts-tests-assert.toml")),
 ];

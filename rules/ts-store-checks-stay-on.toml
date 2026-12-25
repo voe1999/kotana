@@ -1,0 +1,16 @@
+message = "Keep Redux Toolkit's development checks on: they report a mutated state and a value in state or an action that is not plain data. Do not turn off serializableCheck, immutableCheck or actionCreatorCheck, and do not list ignored actions or paths. Store a Date as a timestamp, a Map as a record, and keep objects such as sockets and files out of the store; persist state with listener middleware and `preloadedState`."
+include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
+exclude = ["**/*.d.ts"]
+
+[pattern]
+regex = '\b(?:serializableCheck|immutableCheck|actionCreatorCheck)\s*:\s*false\b|\bignored(?:Actions|ActionPaths|Paths)\s*:'
+
+[[example]]
+lang = "ts"
+bad = [
+  "const store = configureStore({\n  reducer,\n  middleware: (getDefaultMiddleware) => getDefaultMiddleware({ serializableCheck: false }),\n});",
+  "getDefaultMiddleware({ serializableCheck: { ignoredActions: [FLUSH, REHYDRATE, PAUSE, PERSIST, PURGE, REGISTER] } })",
+]
+good = [
+  "const store = configureStore({\n  reducer,\n  preloadedState: load(),\n  middleware: (getDefaultMiddleware) => getDefaultMiddleware().prepend(listener.middleware),\n});",
+]

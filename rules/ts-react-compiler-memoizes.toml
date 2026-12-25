@@ -1,0 +1,18 @@
+message = "React Compiler memoizes components and hooks: turn it on (babel-plugin-react-compiler, or your framework's reactCompiler option) and drop useMemo, useCallback and memo. Memoize derived store data with createSelector."
+include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
+exclude = ["**/*.d.ts"]
+
+[pattern]
+regex = '\buse(?:Memo|Callback)\s*[<(]|\bmemo\s*[<(]'
+
+[[example]]
+lang = "tsx"
+bad = [
+  "const visible = useMemo(() => notes.filter(matches), [notes, query]);",
+  "const onSave = useCallback(() => dispatch(saved()), [dispatch]);",
+  "export const Row = React.memo(function Row({ note }: Props) {\n  return <li>{note.title}</li>;\n});",
+]
+good = [
+  "const selectVisible = createSelector([selectNotes, selectQuery], (notes, query) => notes.filter((note) => note.title.includes(query)));",
+  "const memoized = memoize(parse);",
+]

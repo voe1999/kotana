@@ -1,0 +1,20 @@
+message = "No effects: useEffect, useLayoutEffect, useInsertionEffect and useEffectEvent are banned, and so are the hook kits that wrap them. Derive values during render, handle events in event handlers, and reset a subtree with `key`. Load data with RTK Query hooks; react to actions, sockets, timers and browser events in listener middleware or RTK Query's onCacheEntryAdded; wire a DOM node in a ref callback that returns its cleanup, or on a Fragment ref; render <title> and <meta> where they belong."
+include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
+exclude = ["**/*.d.ts"]
+
+[pattern]
+regex = '''\buse(?:Layout|Insertion)?Effect(?:Event)?\s*[<(]|(?:\bfrom|\bimport|\brequire\s*\()\s*['"](?:react-use|usehooks-ts|ahooks|@uidotdev/usehooks|@react-hookz/web)(?:/[^'"]*)?['"]'''
+
+[[example]]
+lang = "tsx"
+bad = [
+  "useEffect(() => {\n  document.title = `${count} notes`;\n}, [count]);",
+  "React.useLayoutEffect(() => measure(node), [node]);",
+  "const onTick = useEffectEvent(() => dispatch(ticked()));",
+  "import { useDebounce } from \"usehooks-ts\";",
+]
+good = [
+  "function Notes() {\n  const count = useSelector(selectCount);\n  return <title>{`${count} notes`}</title>;\n}",
+  "<div ref={(node) => {\n  const observer = new ResizeObserver(() => dispatch(resized(node.clientWidth)));\n  observer.observe(node);\n  return () => observer.disconnect();\n}} />",
+  "listener.startListening({ actionCreator: queryChanged, effect: async (action, api) => {\n  api.cancelActiveListeners();\n  await api.delay(300);\n  await api.dispatch(search(action.payload));\n} });",
+]

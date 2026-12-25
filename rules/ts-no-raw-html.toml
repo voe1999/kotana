@@ -1,0 +1,20 @@
+message = "Do not write HTML from a string: dangerouslySetInnerHTML, innerHTML, outerHTML, insertAdjacentHTML and document.write run whatever markup the string holds, scripts included. Render the content as elements, or pass HTML through DOMPurify.sanitize on the same line. A fixed quoted string, such as `node.innerHTML = ''`, passes."
+include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
+exclude = ["**/*.d.ts", "**/*.test.*", "**/*.spec.*", "**/*.e2e.*", "**/__tests__/**", "**/tests/**", "**/test/**", "**/e2e/**"]
+
+[pattern]
+regex = '\bdangerouslySetInnerHTML\b|\.(?:innerHTML|outerHTML)\s*=[^=]|\binsertAdjacentHTML\s*\(|\bdocument\.write(?:ln)?\s*\('
+unless = '''\bDOMPurify\.sanitize\s*\(|\.(?:innerHTML|outerHTML)\s*=\s*(?:'[^'\n]*'|"[^"\n]*")\s*;?\s*$'''
+
+[[example]]
+lang = "tsx"
+bad = [
+  "<div dangerouslySetInnerHTML={{ __html: note.body }} />",
+  "preview.innerHTML = markdown(text);",
+]
+good = [
+  "<div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(note.body) }} />",
+  "<Markdown>{note.body}</Markdown>",
+  "preview.innerHTML = '';",
+  "if (preview.innerHTML === \"\") showEmpty();",
+]

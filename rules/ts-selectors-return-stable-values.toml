@@ -1,0 +1,20 @@
+message = "A selector returns the same value for the same state: react-redux renders a component again whenever its selector returns a new reference, after every dispatch. Select one field per useSelector call, and build an object or a derived array with createSelector outside the component. Keep react-redux's stabilityCheck and identityFunctionCheck on."
+include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
+exclude = ["**/*.d.ts"]
+
+[pattern]
+regex = '''\buse(?:App)?Selector\s*\(\s*(?:\([^()\n]*\)|\w+)\s*(?::[^=\n]*)?=>\s*(?:\(\s*\{|\[|[^\n]*?(?:\.(?:map|filter|slice|concat|flatMap|toSorted|toReversed|toSpliced)|\bObject\.(?:keys|values|entries|fromEntries)|\bArray\.from)\s*\()|\b(?:stabilityCheck|identityFunctionCheck|noopCheck)\s*[:=]\s*\{?\s*['"]never['"]'''
+
+[[example]]
+lang = "tsx"
+bad = [
+  "const { title, done } = useSelector((state: RootState) => ({ title: state.note.title, done: state.note.done }));",
+  "const open = useSelector((state) => state.todos.filter((todo) => !todo.done));",
+  "const ids = useAppSelector((state) => Object.keys(state.notes.entities));",
+  "<Provider store={store} stabilityCheck=\"never\">{children}</Provider>",
+]
+good = [
+  "const title = useSelector((state: RootState) => state.note.title);",
+  "const selectOpen = createSelector([selectTodos], (todos) => todos.filter((todo) => !todo.done));\nconst open = useSelector(selectOpen);",
+  "const count = useSelector((state) => state.todos.ids.length);",
+]

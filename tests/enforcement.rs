@@ -106,7 +106,7 @@ fn a_path_marked_vendored_or_generated_in_gitattributes_is_not_checked_and_is_li
         .write("web/build/bundle.js", "// narrates\nvar a = 1;\n")
         .write("gen/table.rs", "// narrates\nfn table() {}\n")
         .write("gen/nested/table.rs", "// narrates\nfn nested() {}\n")
-        .write("web/app.js", "// narrates\nvar b = 1;\n")
+        .write("web/app.js", "// narrates\nconst b = 1;\n")
         .write("src/Vendor/peer.rs", "// narrates\npub struct PeerStore;\n");
     let outcome = fixture.kotana(&["check"]);
     assert_eq!(

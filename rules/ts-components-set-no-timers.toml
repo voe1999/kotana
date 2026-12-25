@@ -1,0 +1,17 @@
+message = "A component schedules no work: no setTimeout, setInterval, requestAnimationFrame, requestIdleCallback or queueMicrotask. Nothing would cancel it when the component goes. Debounce, delay and repeat in listener middleware (`cancelActiveListeners`, `delay`), poll with RTK Query's `pollingInterval`, and animate with CSS or <ViewTransition>."
+include = ["**/*.{tsx,jsx}"]
+exclude = ["**/*.test.*", "**/*.spec.*", "**/*.e2e.*", "**/__tests__/**", "**/tests/**", "**/test/**", "**/e2e/**"]
+
+[pattern]
+regex = '\b(?:setTimeout|setInterval|requestAnimationFrame|requestIdleCallback|queueMicrotask)\s*\('
+
+[[example]]
+lang = "tsx"
+bad = [
+  "<input onChange={(event) => setTimeout(() => dispatch(queryChanged(event.target.value)), 300)} />",
+  "<button onClick={() => requestAnimationFrame(() => dispatch(opened()))} />",
+]
+good = [
+  "<input value={query} onChange={(event) => dispatch(queryChanged(event.target.value))} />",
+  "const { data } = useGetFeedQuery(undefined, { pollingInterval: 30_000 });",
+]

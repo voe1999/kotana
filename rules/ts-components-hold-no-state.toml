@@ -1,8 +1,9 @@
-message = "All state lives in the store, component state included: a component reads the store with useSelector and dispatches an action for every change with useDispatch, both from react-redux. No useState, useReducer, useActionState, useOptimistic or class component state; an input's value comes from the store and its onChange dispatches."
+message = "All state lives in the store, component state included: a component reads the store with useSelector and dispatches an action for every change with useDispatch, both from react-redux. No useState, useReducer, useActionState, useOptimistic, useTransition, useFormStatus or class component state; an input's value comes from the store and its onChange dispatches, and a pending request is slice state. A ref holds a DOM node or an object a ref callback hands it, so it starts as `useRef(null)`, and a parent changes a child through the store, not through methods the child exposes with useImperativeHandle."
 include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
 
 [pattern]
-regex = '\buse(?:State|Reducer|ActionState|Optimistic)\s*[<(]|\bthis\.setState\s*\('
+regex = '\buse(?:State|Reducer|ActionState|Optimistic|Transition|FormStatus|ImperativeHandle)\s*[<(]|\bthis\.setState\s*\(|\buseRef\b[^(\n]*\('
+unless = '\buseRef\b[^(\n]*\(\s*null\s*\)'
 
 [[example]]
 lang = "tsx"
@@ -10,9 +11,15 @@ bad = [
   "function Search() {\n  const [query, setQuery] = useState(\"\");\n  return <input value={query} onChange={(event) => setQuery(event.target.value)} />;\n}",
   "const [state, dispatch] = React.useReducer(reduce, initial);",
   "class Counter extends Component { increment() { this.setState({ count: 1 }); } }",
+  "const [isPending, startTransition] = useTransition();",
+  "const { pending } = useFormStatus();",
+  "const renders = useRef(0);",
+  "useImperativeHandle(ref, () => ({ open: () => setOpen(true) }));",
+  "const seen = useRef<Map<string, Note>>(new Map());",
 ]
 good = [
   "function Search() {\n  const query = useSelector(selectQuery);\n  const dispatch = useDispatch();\n  return <input value={query} onChange={(event) => dispatch(queryChanged(event.target.value))} />;\n}",
   "const field = useRef<HTMLInputElement>(null);",
+  "const map = useRef<maplibregl.Map | null>(null);",
   "class Runner {\n  state: Session | null = null\n  setup(state: Session) { this.state = state }\n  check() { if (this.state === null) throw new Error(\"no session\") }\n}",
 ]

@@ -19,6 +19,18 @@ const STATE_RULES: &[&str] = &[
     "ts-state-lives-in-the-store",
     "ts-reducers-are-pure",
     "ts-redux-with-toolkit",
+    "ts-no-effect-hooks",
+    "ts-components-set-no-timers",
+    "ts-store-updates-are-not-transitions",
+    "ts-current-react-apis",
+    "ts-react-compiler-memoizes",
+    "ts-store-checks-stay-on",
+    "ts-no-module-state",
+    "ts-function-components",
+    "ts-components-do-no-io",
+    "ts-components-stay-in-react",
+    "ts-selectors-return-stable-values",
+    "ts-no-raw-html",
 ];
 
 const PACKAGE: &str = r#"// swift-tools-version: 6.2
@@ -187,6 +199,72 @@ export function Search() {
 }
 "#;
 
+const WEB_SLIDES: &str = r#"import { use, useDeferredValue, useRef, ViewTransition } from "react";
+import { useDispatch, useSelector } from "react-redux";
+
+export const store = configureStore({
+  reducer: { notes: notesReducer },
+  middleware: (getDefaultMiddleware) => getDefaultMiddleware().prepend(listener.middleware),
+});
+
+export function Slides() {
+  const theme = use(ThemeContext);
+  const slide = useDeferredValue(useSelector(selectSlide));
+  const dispatch = useDispatch();
+  const deck = useRef<HTMLDivElement>(null);
+  return (
+    <ThemeContext value={theme}>
+      <title>{slide.title}</title>
+      <div
+        ref={(node) => {
+          const observer = new ResizeObserver(() => dispatch(resized(node.clientWidth)));
+          observer.observe(node);
+          return () => observer.disconnect();
+        }}
+      >
+        <ViewTransition key={slide.id} enter={slide.direction}>
+          <Card slide={slide} onNext={() => dispatch(nextSlide())} />
+        </ViewTransition>
+      </div>
+    </ThemeContext>
+  );
+}
+"#;
+
+const WEB_LEGACY: &str = r#"import { forwardRef, memo, startTransition, useContext, useEffect, useRef } from "react";
+
+let lastSlide = 0;
+
+export const store = configureStore({
+  reducer: { notes: notesReducer },
+  middleware: (getDefaultMiddleware) => getDefaultMiddleware({ serializableCheck: false }),
+});
+
+export const Slides = memo(forwardRef<HTMLDivElement>(function Slides(props, ref) {
+  const theme = useContext(ThemeContext);
+  const renders = useRef(0);
+  useEffect(() => {
+    document.title = theme.name;
+  }, [theme]);
+  return <div ref={ref} onClick={() => setTimeout(() => startTransition(() => dispatch(nextSlide())), 300)} />;
+}));
+"#;
+
+const WEB_INBOX: &str = r#"import axios from "axios";
+
+export class Inbox extends Component<Props> {
+  render() {
+    return null;
+  }
+}
+
+export function Thread({ ref }: Props) {
+  const { title, unread } = useSelector((state: RootState) => ({ title: state.thread.title, unread: state.thread.unread }));
+  useImperativeHandle(ref, () => ({ focus: () => document.getElementById("reply")?.focus() }));
+  return <article title={`${unread}`} dangerouslySetInnerHTML={{ __html: title }} />;
+}
+"#;
+
 fn state_findings(outcome: &Outcome) -> Vec<String> {
     let mut found: Vec<String> = STATE_RULES
         .iter()
@@ -211,6 +289,7 @@ fn app(fixture: &Fixture) -> &Fixture {
         .write("Sources/App/Views.swift", VIEWS)
         .write("web/src/notes.ts", WEB_SLICE)
         .write("web/src/Search.tsx", WEB_VIEW)
+        .write("web/src/Slides.tsx", WEB_SLIDES)
 }
 
 #[test]
@@ -311,6 +390,37 @@ fn state_kept_outside_the_store_or_changed_outside_the_reducer_is_reported() {
             "web/src/legacy.ts:1 ts-redux-with-toolkit",
             "web/src/notes.ts:9 ts-reducers-are-pure",
             "web/src/search.ts:1 ts-state-lives-in-the-store",
+        ],
+        "{}",
+        outcome.stdout
+    );
+}
+
+#[test]
+fn react_escape_hatches_around_the_store_are_reported() {
+    let fixture = Fixture::new();
+    app(&fixture)
+        .write("web/src/Slides.tsx", WEB_LEGACY)
+        .write("web/src/Inbox.tsx", WEB_INBOX);
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(
+        state_findings(&outcome),
+        [
+            "web/src/Inbox.tsx:1 ts-components-do-no-io",
+            "web/src/Inbox.tsx:10 ts-selectors-return-stable-values",
+            "web/src/Inbox.tsx:11 ts-components-hold-no-state",
+            "web/src/Inbox.tsx:11 ts-components-stay-in-react",
+            "web/src/Inbox.tsx:12 ts-no-raw-html",
+            "web/src/Inbox.tsx:3 ts-function-components",
+            "web/src/Slides.tsx:10 ts-current-react-apis",
+            "web/src/Slides.tsx:10 ts-react-compiler-memoizes",
+            "web/src/Slides.tsx:11 ts-current-react-apis",
+            "web/src/Slides.tsx:12 ts-components-hold-no-state",
+            "web/src/Slides.tsx:13 ts-no-effect-hooks",
+            "web/src/Slides.tsx:16 ts-components-set-no-timers",
+            "web/src/Slides.tsx:16 ts-store-updates-are-not-transitions",
+            "web/src/Slides.tsx:3 ts-no-module-state",
+            "web/src/Slides.tsx:7 ts-store-checks-stay-on",
         ],
         "{}",
         outcome.stdout

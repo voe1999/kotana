@@ -1,0 +1,18 @@
+message = "Write components as functions. A class component's componentDidMount, componentDidUpdate and componentWillUnmount are effects under another name, and setState is state outside the store. For an error boundary, render ErrorBoundary from react-error-boundary."
+include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
+exclude = ["**/*.d.ts"]
+
+[pattern]
+regex = '\bextends\s+(?:React\.)?(?:Pure)?Component\b'
+
+[[example]]
+lang = "tsx"
+bad = [
+  "class Feed extends Component<Props> {\n  componentDidMount() { this.props.load(); }\n  render() { return <ul />; }\n}",
+  "class Row extends React.PureComponent<Props> {\n  render() { return <li>{this.props.title}</li>; }\n}",
+]
+good = [
+  "function Feed() {\n  const { data } = useGetFeedQuery();\n  return <ul>{data?.map((item) => <li key={item.id}>{item.title}</li>)}</ul>;\n}",
+  "<ErrorBoundary fallback={<p>Something went wrong.</p>}>\n  <Feed />\n</ErrorBoundary>",
+  "class Session extends EventTarget {}",
+]
