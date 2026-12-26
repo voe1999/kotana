@@ -18,12 +18,19 @@ extension View {
             store.send(error.map(failed) ?? prepared)
         }
         return translationTask(configuration) { @concurrent session in
-            do {
-                try await session.prepareTranslation()
-                await deliver(nil)
-            } catch {
-                await deliver(error)
-            }
+            // kotana-allow: swift-views-await-only-the-store the system hands the session that may download languages only to this closure
+            await deliver(await LanguageDownload.failure(of: session))
+        }
+    }
+}
+
+enum LanguageDownload {
+    static func failure(of session: TranslationSession) async -> (any Error)? {
+        do {
+            try await session.prepareTranslation()
+            return nil
+        } catch {
+            return error
         }
     }
 }
