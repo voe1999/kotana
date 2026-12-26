@@ -1,0 +1,27 @@
+message = "A media, capture or call session is a resource the store owns, made from state rather than kept by a view, a view model or a singleton. Describe it with a type conforming to MainActorResource, or HandshakingResource when a framework hands it a completion to finish later, and nest the class that holds the session in it as `Players.Object`. List `.resource(Players(), ids: { Set($0.playing.ids) }, props: { state, id in state.playing[id] }, events: AppAction.player)` in the store's resources: the store makes an object when its id enters state, applies props only when they change, relays its events as actions and lets it go when the id leaves. Its view is the resource's surface, shown by `ResourceSurface(store, Players.self) { $0.shownPlayer }`; the newest host in a window holds it and it returns to the previous host when that one leaves. Delegate conformances go on the nested Object, in an extension of `Players.Object`; a completion such as picture in picture's restore is passed to `handshakes.hold(_:sending:until:)`, which sends the action and calls the completion exactly once when the surface is shown or the props reach the asked value, or with false when the object goes. Now-playing info is the object's props, applied in `apply(_:to:)`, and remote commands are its events. A recording or capture that only an effect uses may live in the effect's actor. Tests use TestResource from KotanaObservableTesting."
+include = ["**/*.swift"]
+exclude = ["**/*Tests/**", "**/Tests/**", "**/*Tests.swift", "**/*TestSupport/**"]
+deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26.0", visionOS = "26.0", macCatalyst = "26.0" }
+
+[pattern]
+regex = '\b(?:AVPlayer|AVQueuePlayer|AVPlayerLooper|AVPlayerLayer|AVPictureInPictureController|AVAudioEngine|AVAudioPlayer|AVAudioRecorder|AVCaptureSession|AVCaptureMultiCamSession|CXProvider|CXCallController)\s*\(|\bMPNowPlayingInfoCenter\s*\.\s*default\s*\(|\bMPRemoteCommandCenter\s*\.\s*shared\s*\(|\b(?:AVPictureInPictureControllerDelegate|AVPlayerViewControllerDelegate|CXProviderDelegate|AVAudioPlayerDelegate|AVAudioRecorderDelegate)\b'
+lang = "swift"
+within = "source_file"
+outside = ["class_declaration"]
+outside_marker = ':[^{]*\b(?:MainActorResource|HandshakingResource|Effects|EffectState)\b|^\s*(?:(?:public|private|fileprivate|internal|package)\s+)?extension\s+\w+\.Object\b'
+
+[[example]]
+lang = "swift"
+bad = [
+  "struct PlayerScreen: View {\n  @State private var player = AVPlayer(url: URL(filePath: \"/clip.mov\"))\n}",
+  "@Observable final class PlayerModel {\n  let player = AVQueuePlayer()\n}",
+  "final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {}",
+  "func nowPlaying(_ title: String) {\n  MPNowPlayingInfoCenter.default().nowPlayingInfo = [MPMediaItemPropertyTitle: title]\n}",
+  "let engine = AVAudioEngine()",
+]
+good = [
+  "struct Players: HandshakingResource {\n  final class Object: NSObject {\n    let player = AVPlayer()\n    let layer: AVPlayerLayer\n    override init() {\n      layer = AVPlayerLayer(player: player)\n    }\n  }\n  func make(_ id: Clip.ID, handshakes: Handshakes<Players>) -> Object { Object() }\n}",
+  "extension Players.Object: @MainActor AVPictureInPictureControllerDelegate {}",
+  "struct Recording: Effects {\n  func perform(_ effect: RecordEffect, send: Send<AppAction>) async {\n    let recorder = try? AVAudioRecorder(url: effect.url, settings: [:])\n  }\n}",
+  "ResourceSurface(store, Players.self) { $0.shownPlayer }",
+]

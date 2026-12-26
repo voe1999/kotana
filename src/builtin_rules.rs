@@ -30,12 +30,12 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
         include_str!("../rules/swift-actors-not-locks.toml"),
     ),
     (
-        "swift-background-time-from-state",
-        include_str!("../rules/swift-background-time-from-state.toml"),
-    ),
-    (
         "swift-async-not-callbacks",
         include_str!("../rules/swift-async-not-callbacks.toml"),
+    ),
+    (
+        "swift-background-time-from-state",
+        include_str!("../rules/swift-background-time-from-state.toml"),
     ),
     (
         "swift-checked-concurrency",
@@ -91,6 +91,10 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
     (
         "swift-render-methods-have-no-effects",
         include_str!("../rules/swift-render-methods-have-no-effects.toml"),
+    ),
+    (
+        "swift-sessions-live-in-resources",
+        include_str!("../rules/swift-sessions-live-in-resources.toml"),
     ),
     (
         "swift-state-in-the-store",

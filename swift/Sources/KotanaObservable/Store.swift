@@ -125,6 +125,10 @@
         images[AnyHashable(key)]
     }
 
+    func resource(slot kind: ObjectIdentifier) -> ResourceSlot<State, Action>? {
+        resources[kind]
+    }
+
     private func syncResources() {
         for slot in resources.values {
             slot.sync(current, into: self)
