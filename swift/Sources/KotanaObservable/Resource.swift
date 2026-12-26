@@ -128,6 +128,10 @@ public struct Resources<State, Action: Sendable> {
     }
 }
 
+@MainActor protocol SurfaceHost: AnyObject {
+    var wantedSurface: AnyHashable? { get }
+}
+
 @MainActor class ResourceSlot<State, Action: Sendable> {
     func sync<Effect>(_ state: State, into store: Store<State, Action, Effect>) where State: Mirrored & Codable {}
 
@@ -204,8 +208,11 @@ struct ResourceEntry<Kind: MainActorResource> {
                 reply(false)
                 return
             }
-            self.hold(id, until: until, reply: reply)
+            let superseded = self.entries[id]?.pending
+            self.entries[id]?.pending = nil
+            superseded?.reply(false)
             store.send(events(id, event))
+            self.hold(id, until: until, reply: reply)
         }
         let object = make(id, handshakes)
         let stream = resource.events(of: object)
@@ -256,14 +263,34 @@ struct ResourceEntry<Kind: MainActorResource> {
 
     // kotana-allow: swift-async-not-callbacks the slot keeps a framework's completion, such as AVPictureInPictureControllerDelegate's restore, until it calls it exactly once
     private func hold(_ id: Kind.ID, until: Handshakes<Kind>.Until, reply: @escaping (Bool) -> Void) {
+        guard let object = entries[id]?.object else {
+            reply(false)
+            return
+        }
         let superseded = entries[id]?.pending
         entries[id]?.pending = nil
         superseded?.reply(false)
-        if case .props(let reached) = until, let current = entries[id]?.props, reached(current) {
-            reply(true)
-            return
+        let reached: Bool
+        switch until {
+        case .props(let asked):
+            reached = entries[id]?.props.map(asked) ?? false
+        case .surfaceShown:
+            askHosts(of: id)
+            reached = entries[id]?.hosts.last.map { isAttached(resource.surface(of: object), to: $0) } ?? false
         }
-        entries[id]?.pending = (until, reply)
+        if reached {
+            reply(true)
+        } else {
+            entries[id]?.pending = (until, reply)
+        }
+    }
+
+    private func askHosts(of id: Kind.ID) {
+        for host in entries[id]?.hosts ?? [] {
+            if let asking = host as? any SurfaceHost {
+                self.host(host, wants: asking.wantedSurface)
+            }
+        }
     }
 
     override func host(_ host: AnyObject, wants id: AnyHashable?) {

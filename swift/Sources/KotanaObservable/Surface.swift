@@ -29,7 +29,14 @@ public typealias PlatformView = NSView
     (surface as? PlatformView)?.removeFromSuperview()
 }
 
-@MainActor public final class ResourceSurfaceView<State: Mirrored & Codable, Action: Sendable, Effect: Sendable, Kind: MainActorResource>: PlatformView
+@MainActor func isAttached(_ surface: AnyObject?, to host: AnyObject) -> Bool {
+    guard let surface = surface as? PlatformView else {
+        return false
+    }
+    return surface.superview === host
+}
+
+@MainActor public final class ResourceSurfaceView<State: Mirrored & Codable, Action: Sendable, Effect: Sendable, Kind: MainActorResource>: PlatformView, SurfaceHost
 where Kind.Surface: PlatformView {
     private let store: Store<State, Action, Effect>
     private let id: (State.Mirror) -> Kind.ID?
@@ -67,9 +74,12 @@ where Kind.Surface: PlatformView {
     }
     #endif
 
+    var wantedSurface: AnyHashable? {
+        window == nil ? nil : id(store.state).map { AnyHashable($0) }
+    }
+
     private func report() {
-        let wanted = window == nil ? nil : id(store.state)
-        store.host(self, ObjectIdentifier(Kind.self), wants: wanted.map { AnyHashable($0) })
+        store.host(self, ObjectIdentifier(Kind.self), wants: wantedSurface)
     }
 }
 
@@ -82,6 +92,8 @@ extension Store {
 @MainActor func attach(_ surface: AnyObject?, to host: AnyObject) -> Bool { false }
 
 @MainActor func detach(_ surface: AnyObject?) {}
+
+@MainActor func isAttached(_ surface: AnyObject?, to host: AnyObject) -> Bool { false }
 #endif
 
 #if canImport(SwiftUI) && ((canImport(UIKit) && !os(watchOS)) || os(macOS))

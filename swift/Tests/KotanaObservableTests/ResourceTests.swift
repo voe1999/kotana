@@ -160,6 +160,9 @@ func panels() -> Store<Stage, StageAction, Never> {
                 stage.shown = id
             case .screen(let id, let event):
                 stage.log.append("\(id): \(event)")
+                if event == "expand" {
+                    stage.shown = id
+                }
             case .expand:
                 break
             }
@@ -194,13 +197,14 @@ func theNewestHostInAWindowHoldsTheSurfaceAndItGoesBackWhenThatHostLeaves() {
     #expect(surface?.superview === mini)
     mini.removeFromSuperview()
     #expect(surface?.superview === full)
+    full.removeFromSuperview()
+    #expect(surface?.superview == nil)
     let replies = Replies()
     store.resource(Panels.self, 1)?.handshakes.hold(replies.reply, sending: "restore", until: .surfaceShown)
     #expect(replies.seen.isEmpty)
     second.contentView?.addSubview(mini)
     #expect(replies.seen == [true])
     #expect(store.value.log == ["1: restore"])
-    full.removeFromSuperview()
     mini.removeFromSuperview()
     #expect(surface?.superview == nil)
     second.contentView?.addSubview(mini)
@@ -208,6 +212,29 @@ func theNewestHostInAWindowHoldsTheSurfaceAndItGoesBackWhenThatHostLeaves() {
     #expect(surface?.superview == nil)
     store.send(.open(1))
     #expect(store.resource(Panels.self, 1)?.view.superview === mini)
+}
+
+@MainActor
+@Test
+func aSurfaceHandshakeIsAnsweredByTheHostsThatStillAskOnceItsActionIsReduced() {
+    let store = panels()
+    let stage = window()
+    let mini = ResourceSurfaceView(store, Panels.self) { $0.shown == nil ? 1 : nil }
+    let full = ResourceSurfaceView(store, Panels.self) { $0.shown }
+    stage.contentView?.addSubview(mini)
+    store.send(.open(1))
+    let surface = store.resource(Panels.self, 1)?.view
+    #expect(surface?.superview === mini)
+    let replies = Replies()
+    store.resource(Panels.self, 1)?.handshakes.hold(replies.reply, sending: "expand", until: .surfaceShown)
+    #expect(store.value.shown == 1)
+    #expect(surface?.superview == nil)
+    #expect(replies.seen.isEmpty)
+    stage.contentView?.addSubview(full)
+    #expect(surface?.superview === full)
+    #expect(replies.seen == [true])
+    store.resource(Panels.self, 1)?.handshakes.hold(replies.reply, sending: "restore", until: .surfaceShown)
+    #expect(replies.seen == [true, true])
 }
 
 @MainActor
