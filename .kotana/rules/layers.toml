@@ -4,7 +4,7 @@ message = "Modules depend downward only: a module may use the modules in the lay
 order = [
   "KotanaObservableMacros",
   "KotanaObservable",
-  ["KotanaUIKit", "KotanaObservableTesting"],
+  ["KotanaUIKit", "KotanaObservableTesting", "KotanaTranslation"],
   "source",
   ["readers", "findings"],
   ["rules", "outline"],

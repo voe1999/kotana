@@ -1,4 +1,4 @@
-message = "State lives in the store, not in a global or on a type: no stored `static var` or top-level `var`, even one isolated to an actor, and no mutable Foundation container, such as NSMutableArray or NSCache, behind a `let`. Keep the value in state; a cache the effects use lives in an actor marked EffectState. A `static let` constant, a computed `static var` and a @TaskLocal stay."
+message = "State lives in the store, not in a global or on a type: no stored `static var` or top-level `var`, even one isolated to an actor, and no mutable Foundation container, such as NSMutableArray or NSCache, kept in a global, a static or a stored property, even behind a `let`. Keep the value in state; a cache the effects use lives in an actor marked EffectState, and a decoded image that render reads lives in the store's image cache, store.image(for:), filled by an effect with send.cacheImage(_:for:). A mutable builder made and used inside one function, such as an NSMutableParagraphStyle, is a local and stays. A `static let` constant, a computed `static var` and a @TaskLocal stay."
 include = ["**/*.swift"]
 exclude = ["**/*Tests/**", "**/Tests/**", "**/*Tests.swift", "**/*TestSupport/**"]
 deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26.0", visionOS = "26.0", macCatalyst = "26.0" }
@@ -7,6 +7,8 @@ deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26
 regex = '(?m)^[ \t]*(?:@\w+(?:\([^)\n]*\))?\s+|(?:public|private|fileprivate|internal|package|nonisolated|final)[ \t]+)*(?:static|class)[ \t]+(?:(?:public|private|fileprivate|internal|package|nonisolated|lazy)[ \t]+)*var[ \t]+\w+(?:[ \t]*:[^={\n]*)?(?:[ \t]*=[^\n]*|[ \t]*$|[^{\n]*\{(?:\s|//[^\n]*\n)*(?:didSet|willSet)\b)|^(?:@\w+(?:\([^)\n]*\))?\s+|(?:public|private|fileprivate|internal|package|nonisolated)[ \t]+)*var[ \t]+\w+(?:[ \t]*:[^={\n]*)?(?:[ \t]*=[^\n]*|[ \t]*$|[^{\n]*\{(?:\s|//[^\n]*\n)*(?:didSet|willSet)\b)|\bNS(?:Mutable[A-Z]\w*|Cache|HashTable|MapTable|PointerArray|CountedSet)\b'
 unless = '@TaskLocal\b'
 lang = "swift"
+within = "source_file"
+outside = ["function_declaration", "init_declaration", "deinit_declaration", "computed_property", "lambda_literal", "subscript_declaration"]
 
 [[example]]
 lang = "swift"
@@ -15,9 +17,15 @@ bad = [
   "@MainActor var lastQuery = \"\"",
   "final class Seen {\n  let ids = NSMutableSet()\n}",
   "let thumbnails = NSCache<NSString, UIImage>()",
+  "final class Styles {\n  static let body = NSMutableParagraphStyle()\n}",
+  "struct Row {\n  let title: NSMutableAttributedString\n}",
 ]
 good = [
   "enum Layout {\n  static let spacing = 8.0\n  static var columns: Int { 2 }\n}",
   "enum Context {\n  @TaskLocal static var requestID: String?\n}",
   "struct Card {\n  var title: String\n}",
+  "enum Label {\n  static func line(_ name: String, suffix: String, font: NSFont) -> NSAttributedString {\n    let style = NSMutableParagraphStyle()\n    style.lineHeightMultiple = 1.2\n    let out = NSMutableAttributedString(string: name, attributes: [.font: font, .paragraphStyle: style])\n    out.append(NSAttributedString(string: suffix))\n    return out\n  }\n}",
+  "final class Byline: NSView {\n  init(text: String, indent: CGFloat) {\n    let paragraph = NSMutableParagraphStyle()\n    paragraph.headIndent = indent\n    super.init(frame: .zero)\n  }\n}",
+  "enum Styles {\n  static let body: NSParagraphStyle = {\n    let style = NSMutableParagraphStyle()\n    style.paragraphSpacing = 8\n    return style\n  }()\n}",
+  "struct Notice: View {\n  var body: some View {\n    let text = NSMutableAttributedString(string: \"x\")\n    Text(AttributedString(text))\n  }\n}",
 ]

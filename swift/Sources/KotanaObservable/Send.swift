@@ -1,17 +1,28 @@
 public struct Send<Action: Sendable>: Sendable {
     private let deliver: @MainActor @Sendable (Action) -> Void
     private let lookup: @MainActor @Sendable (ObjectIdentifier, AnyHashable) -> AnyObject?
+    private let images: Images?
 
     public init(_ deliver: @escaping @MainActor @Sendable (Action) -> Void) {
-        self.init(deliver) { _, _ in nil }
+        self.init(deliver, resource: { _, _ in nil }, images: nil)
     }
 
     init(
         _ deliver: @escaping @MainActor @Sendable (Action) -> Void,
-        resource lookup: @escaping @MainActor @Sendable (ObjectIdentifier, AnyHashable) -> AnyObject?
+        resource lookup: @escaping @MainActor @Sendable (ObjectIdentifier, AnyHashable) -> AnyObject?,
+        images: Images?
     ) {
         self.deliver = deliver
         self.lookup = lookup
+        self.images = images
+    }
+
+    @MainActor public func cacheImage(_ image: sending PlatformImage, for key: some Hashable & Sendable, cost: Int = 0) {
+        images?.insert(image, for: AnyHashable(key), cost: cost)
+    }
+
+    @MainActor public func hasImage(for key: some Hashable & Sendable) -> Bool {
+        images?[AnyHashable(key)] != nil
     }
 
     @MainActor public func callAsFunction(_ action: Action) {

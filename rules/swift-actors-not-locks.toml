@@ -1,8 +1,8 @@
-message = "Shared mutable state lives in an actor, not behind a lock or a Mutex: make the API async and let the actor serialize access. A synchronous requirement that cannot change, such as a C callback, needs the person's approval and a kotana-allow with the reason."
+message = "Shared mutable state lives in an actor, not behind a lock, a Mutex, an atomic or a condition: make the API async and let the actor serialize access. A synchronous callback a framework calls off the main actor, such as a dynamic color provider, reads only what it captured when it was built and what the framework hands it: on UIKit, put the setting in a custom trait from updateProperties() with traitOverrides and read it from the trait collection the provider receives; on AppKit, build the color in updateProperties() from store.state, so the view renders again when the setting changes. A synchronous requirement that cannot change, such as a C callback, needs the person's approval and a kotana-allow with the reason."
 include = ["**/*.swift"]
 
 [pattern]
-regex = '\bNS(Recursive)?Lock\b|\bos_unfair_lock\w*|\bpthread_(mutex|rwlock)\w*|\bOSAllocatedUnfairLock\b|\bobjc_sync_(enter|exit)\b|\bMutex\s*(<|\()'
+regex = '\bNS(Recursive|Condition)?Lock\b|\bNSCondition\b|\bos_unfair_lock\w*|\bpthread_(mutex|rwlock|cond)\w*|\bOSAllocatedUnfairLock\b|\bobjc_sync_(enter|exit)\b|\b(?:Mutex|Atomic|ManagedAtomic|UnsafeAtomic|AtomicLazyReference|ManagedAtomicLazyReference|UnsafeAtomicLazyReference)\s*(<|\()'
 
 [[example]]
 lang = "swift"
@@ -15,8 +15,14 @@ bad = [
   "objc_sync_enter(self)",
   "final class Registry: Sendable { private let names = Mutex<[String]>([]) }",
   "let count = Mutex(0)",
+  "enum Appearance {\n  private nonisolated static let trueBlack = Atomic(false)\n}",
+  "final class Counter: Sendable { private let value = ManagedAtomic<Int>(0) }",
+  "let ready = NSCondition()",
 ]
 good = [
   "actor Counter { private var value = 0; func increment() -> Int { value += 1; return value } }",
   "actor Registry { private var names: [String] = [] }",
+  "struct TrueBlack: UITraitDefinition {\n  static let defaultValue = false\n}",
+  "let background = UIColor { traits in traits[TrueBlack.self] ? .black : .systemBackground }",
+  "let isAtomic = request.isAtomic",
 ]

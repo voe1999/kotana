@@ -1,0 +1,18 @@
+message = "Background time is held by the store while state needs it, not begun and ended by hand: list `.backgroundTime(\"save\", while: { !$0.pendingSaves.isEmpty }, expired: .backgroundTimeExpired)` from KotanaUIKit in the store's resources. The store asks the system for time when the condition turns true and ends it when it turns false; when the time runs out it ends the task and sends the action, and the reducer decides what stops and what resumes later. A transfer that should finish while the app is suspended goes through a background URLSession instead."
+include = ["**/*.swift"]
+exclude = ["**/*Tests/**", "**/Tests/**", "**/*Tests.swift", "**/*TestSupport/**"]
+deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26.0", visionOS = "26.0", macCatalyst = "26.0" }
+
+[pattern]
+regex = '\b(?:beginBackgroundTask|endBackgroundTask)\b'
+lang = "swift"
+
+[[example]]
+lang = "swift"
+bad = [
+  "identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in self?.end() }",
+  "UIApplication.shared.endBackgroundTask(identifier)",
+]
+good = [
+  "let store = Store(AppState(), reduce: reduce, effects: LiveEffects(), resources: [\n  .backgroundTime(\"save\", while: { !$0.pendingSaves.isEmpty }, expired: .backgroundTimeExpired),\n])",
+]

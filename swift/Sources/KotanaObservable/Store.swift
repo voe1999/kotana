@@ -16,6 +16,7 @@
     private let reducer: (inout State, Action) -> [Effect]
     private let plan: (Effect) -> Plan
     private let resources: [ObjectIdentifier: ResourceSlot<State, Action>]
+    private let images: Images
     // kotana-allow: swift-classes-hold-no-state actions sent while reducing wait here for the current one
     private var queued: [(Action, Completion)] = []
     // kotana-allow: swift-classes-hold-no-state marks a send made from inside reduce so it queues
@@ -32,18 +33,20 @@
     public convenience init(
         _ state: State,
         reduce: @escaping (inout State, Action) -> [Effect],
-        resources: [Resources<State, Action>] = []
+        resources: [Resources<State, Action>] = [],
+        images: ImageLimits = ImageLimits()
     ) where Effect == Never {
-        self.init(state, reduce: reduce, resources: resources, plan: Self.noPlan())
+        self.init(state, reduce: reduce, resources: resources, images: images, plan: Self.noPlan())
     }
 
     public convenience init<Performer: Effects>(
         _ state: State,
         reduce: @escaping (inout State, Action) -> [Effect],
         effects: Performer,
-        resources: [Resources<State, Action>] = []
+        resources: [Resources<State, Action>] = [],
+        images: ImageLimits = ImageLimits()
     ) where Performer.Work == Effect, Performer.Action == Action {
-        self.init(state, reduce: reduce, resources: resources) { effect in
+        self.init(state, reduce: reduce, resources: resources, images: images) { effect in
             .run { send in await effects.perform(effect, send: send) }
         }
     }
@@ -56,6 +59,7 @@
         _ state: State,
         reduce: @escaping (inout State, Action) -> [Effect],
         resources: [Resources<State, Action>],
+        images: ImageLimits,
         plan: @escaping (Effect) -> Plan
     ) {
         self.state = State.makeMirror(state)
@@ -63,6 +67,7 @@
         reducer = reduce
         self.plan = plan
         self.resources = Dictionary(resources.map { ($0.kind, $0.slot()) }) { first, _ in first }
+        self.images = Images(images)
         StoreCheck.state(state)
         syncResources()
     }
@@ -116,6 +121,10 @@
         return slot[id]
     }
 
+    public func image(for key: some Hashable & Sendable) -> PlatformImage? {
+        images[AnyHashable(key)]
+    }
+
     private func syncResources() {
         for slot in resources.values {
             slot.sync(current, into: self)
@@ -162,7 +171,8 @@
         wait(completion, on: id)
         let send = Send<Action>(
             { [weak self] action in self?.send(action) },
-            resource: { [weak self] kind, id in self?.resources[kind]?.object(for: id) }
+            resource: { [weak self] kind, id in self?.resources[kind]?.object(for: id) },
+            images: images
         )
         // kotana-allow: swift-no-tasks the store runs each effect in a task it owns and cancels
         running[id] = Task { [weak self] in
@@ -190,9 +200,10 @@ extension Store {
         _ state: State,
         reduce: @escaping (inout State, Action) -> [Effect],
         keyed effects: Performer,
-        resources: [Resources<State, Action>] = []
+        resources: [Resources<State, Action>] = [],
+        images: ImageLimits = ImageLimits()
     ) where Effect == Keyed<Performer.Work, Key>, Performer.Action == Action {
-        self.init(state, reduce: reduce, resources: resources) { effect in
+        self.init(state, reduce: reduce, resources: resources, images: images) { effect in
             switch effect {
             case .run(let work):
                 .run { send in await effects.perform(work, send: send) }

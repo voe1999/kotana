@@ -30,6 +30,10 @@ pub(crate) const BUILTIN_RULES: &[(&str, &str)] = &[
         include_str!("../rules/swift-actors-not-locks.toml"),
     ),
     (
+        "swift-background-time-from-state",
+        include_str!("../rules/swift-background-time-from-state.toml"),
+    ),
+    (
         "swift-async-not-callbacks",
         include_str!("../rules/swift-async-not-callbacks.toml"),
     ),

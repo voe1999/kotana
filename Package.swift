@@ -9,6 +9,7 @@ let package = Package(
         .library(name: "KotanaObservable", targets: ["KotanaObservable"]),
         .library(name: "KotanaUIKit", targets: ["KotanaUIKit"]),
         .library(name: "KotanaObservableTesting", targets: ["KotanaObservableTesting"]),
+        .library(name: "KotanaTranslation", targets: ["KotanaTranslation"]),
     ],
     dependencies: [.package(url: "https://github.com/swiftlang/swift-syntax.git", "602.0.0"..<"700.0.0")],
     targets: [
@@ -31,6 +32,12 @@ let package = Package(
             name: "KotanaUIKit",
             dependencies: ["KotanaObservable"],
             path: "swift/Sources/KotanaUIKit",
+            swiftSettings: [.treatAllWarnings(as: .error)]
+        ),
+        .target(
+            name: "KotanaTranslation",
+            dependencies: ["KotanaObservable"],
+            path: "swift/Sources/KotanaTranslation",
             swiftSettings: [.treatAllWarnings(as: .error)]
         ),
         .target(

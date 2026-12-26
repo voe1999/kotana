@@ -303,7 +303,7 @@ fn inside_marked_item(within: &Within, language: SupportLang, root: &SyntaxNode,
             return false;
         }
     }
-    false
+    is_item(within, language, root) && marked(within, root)
 }
 
 fn check_required(rule: &Rule, pattern: &PatternCheck, file: &SourceFile, tree: Option<&SyntaxTree>) -> Vec<Finding> {
