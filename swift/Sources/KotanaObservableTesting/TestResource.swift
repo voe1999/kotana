@@ -1,17 +1,17 @@
 import KotanaObservable
 
-@MainActor public struct TestResource<ID: Hashable & Sendable, Event: Sendable, Props: Equatable & Sendable>: HandshakingResource {
+@MainActor public struct TestResource<ID: Hashable & Sendable, Event: Sendable, Props: Equatable & Sendable>: MainActorResource {
     @MainActor public final class Object {
         public let id: ID
         public let applied: AsyncStream<Props>
-        public let handshakes: Handshakes<TestResource>
+        public let context: Context
         private let recorded: AsyncStream<Props>.Continuation
         private let stream: AsyncStream<Event>
         private let event: AsyncStream<Event>.Continuation
 
-        init(id: ID, handshakes: Handshakes<TestResource>) {
+        init(id: ID, context: Context) {
             self.id = id
-            self.handshakes = handshakes
+            self.context = context
             (applied, recorded) = AsyncStream.makeStream(of: Props.self)
             (stream, event) = AsyncStream.makeStream(of: Event.self)
         }
@@ -31,8 +31,8 @@ import KotanaObservable
 
     public init() {}
 
-    public func make(_ id: ID, handshakes: Handshakes<TestResource>) -> Object {
-        Object(id: id, handshakes: handshakes)
+    public func make(_ id: ID, context: Context) -> Object {
+        Object(id: id, context: context)
     }
 
     public func events(of object: Object) -> AsyncStream<Event> {

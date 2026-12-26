@@ -5,15 +5,12 @@
     associatedtype Props: Equatable = NoProps
     associatedtype Surface: AnyObject = NoSurface
 
-    func make(_ id: ID) -> Object
+    typealias Context = ResourceContext<Self>
+
+    func make(_ id: ID, context: Context) -> Object
     func events(of object: Object) -> AsyncStream<Event>
     func apply(_ props: Props, to object: Object)
     func surface(of object: Object) -> Surface?
-}
-
-@MainActor public protocol HandshakingResource: MainActorResource {
-    associatedtype ID
-    func make(_ id: ID, handshakes: Handshakes<Self>) -> Object
 }
 
 public struct NoProps: Equatable, Sendable {
@@ -32,31 +29,29 @@ extension MainActorResource where Surface == NoSurface {
     public func surface(of object: Object) -> NoSurface? { nil }
 }
 
-extension HandshakingResource {
-    public func make(_ id: ID) -> Object {
-        make(id, handshakes: Handshakes(nil))
-    }
-}
-
-@MainActor public struct Handshakes<Kind: MainActorResource> {
-    public enum Until {
+@MainActor public struct ResourceContext<Resource: MainActorResource> {
+    public enum Condition {
         case surfaceShown
-        case props((Kind.Props) -> Bool)
+        case props((Resource.Props) -> Bool)
     }
 
-    private let deliver: ((Kind.Event, Until, @escaping (Bool) -> Void) -> Void)?
+    typealias Outcome = CheckedContinuation<Bool, Never>
 
-    init(_ deliver: ((Kind.Event, Until, @escaping (Bool) -> Void) -> Void)?) {
+    private let deliver: ((Resource.Event, Condition, Outcome) -> Void)?
+
+    public init() {
+        deliver = nil
+    }
+
+    init(_ deliver: @escaping (Resource.Event, Condition, Outcome) -> Void) {
         self.deliver = deliver
     }
 
-    // kotana-allow: swift-async-not-callbacks Handshakes takes a framework's completion, such as AVPictureInPictureControllerDelegate's restore, and calls it exactly once
-    public func hold(_ reply: @escaping (Bool) -> Void, sending event: Kind.Event, until: Until) {
+    public func send(_ event: Resource.Event, until condition: Condition) async -> Bool {
         guard let deliver else {
-            reply(false)
-            return
+            return false
         }
-        deliver(event, until, reply)
+        return await withCheckedContinuation { deliver(event, condition, $0) }
     }
 }
 
@@ -86,7 +81,7 @@ public struct Resources<State, Action: Sendable> {
         ids: @escaping (State) -> Set<Kind.ID>,
         events: @escaping (Kind.ID, Kind.Event) -> Action
     ) -> Resources where Kind.Props == NoProps {
-        resources(resource, ids: ids, props: nil, events: events) { id, _ in resource.make(id) }
+        resources(resource, ids: ids, props: nil, events: events) { resource.make($0, context: $1) }
     }
 
     @MainActor public static func resource<Kind: MainActorResource>(
@@ -95,24 +90,7 @@ public struct Resources<State, Action: Sendable> {
         props: @escaping (State, Kind.ID) -> Kind.Props,
         events: @escaping (Kind.ID, Kind.Event) -> Action
     ) -> Resources {
-        resources(resource, ids: ids, props: props, events: events) { id, _ in resource.make(id) }
-    }
-
-    @MainActor public static func resource<Kind: HandshakingResource>(
-        _ resource: Kind,
-        ids: @escaping (State) -> Set<Kind.ID>,
-        events: @escaping (Kind.ID, Kind.Event) -> Action
-    ) -> Resources where Kind.Props == NoProps {
-        resources(resource, ids: ids, props: nil, events: events) { resource.make($0, handshakes: $1) }
-    }
-
-    @MainActor public static func resource<Kind: HandshakingResource>(
-        _ resource: Kind,
-        ids: @escaping (State) -> Set<Kind.ID>,
-        props: @escaping (State, Kind.ID) -> Kind.Props,
-        events: @escaping (Kind.ID, Kind.Event) -> Action
-    ) -> Resources {
-        resources(resource, ids: ids, props: props, events: events) { resource.make($0, handshakes: $1) }
+        resources(resource, ids: ids, props: props, events: events) { resource.make($0, context: $1) }
     }
 
     @MainActor private static func resources<Kind: MainActorResource>(
@@ -120,7 +98,7 @@ public struct Resources<State, Action: Sendable> {
         ids: @escaping (State) -> Set<Kind.ID>,
         props: ((State, Kind.ID) -> Kind.Props)?,
         events: @escaping (Kind.ID, Kind.Event) -> Action,
-        make: @escaping (Kind.ID, Handshakes<Kind>) -> Kind.Object
+        make: @escaping (Kind.ID, Kind.Context) -> Kind.Object
     ) -> Resources {
         Resources(ResourceKey(ObjectIdentifier(Kind.self)), label: String(reflecting: Kind.self)) {
             ResourceSlotOf(resource, ids: ids, props: props, events: events, make: make)
@@ -146,7 +124,7 @@ struct ResourceEntry<Kind: MainActorResource> {
     var object: Kind.Object?
     var props: Kind.Props?
     var hosts: [AnyObject] = []
-    var pending: (until: Handshakes<Kind>.Until, reply: (Bool) -> Void)?
+    var pending: (condition: Kind.Context.Condition, outcome: Kind.Context.Outcome)?
 }
 
 // kotana-allow: swift-state-in-the-store KotanaObservable implements the observation that app code reads through the store
@@ -155,8 +133,8 @@ struct ResourceEntry<Kind: MainActorResource> {
     private let ids: (State) -> Set<Kind.ID>
     private let props: ((State, Kind.ID) -> Kind.Props)?
     private let events: (Kind.ID, Kind.Event) -> Action
-    private let make: (Kind.ID, Handshakes<Kind>) -> Kind.Object
-    // kotana-allow: swift-classes-hold-no-state for each id, its object, the props last applied, the hosts that want its surface and the handshake waiting on it
+    private let make: (Kind.ID, Kind.Context) -> Kind.Object
+    // kotana-allow: swift-classes-hold-no-state for each id, its object, the props last applied, the hosts that want its surface and the send waiting on a condition
     private var entries: [Kind.ID: ResourceEntry<Kind>] = [:]
     // kotana-allow: swift-classes-hold-no-state the task relaying each object's events, cancelled when it goes
     private var relays: [Kind.ID: Task<Void, Never>] = [:]
@@ -168,7 +146,7 @@ struct ResourceEntry<Kind: MainActorResource> {
         ids: @escaping (State) -> Set<Kind.ID>,
         props: ((State, Kind.ID) -> Kind.Props)?,
         events: @escaping (Kind.ID, Kind.Event) -> Action,
-        make: @escaping (Kind.ID, Handshakes<Kind>) -> Kind.Object
+        make: @escaping (Kind.ID, Kind.Context) -> Kind.Object
     ) {
         self.resource = resource
         self.ids = ids
@@ -203,18 +181,18 @@ struct ResourceEntry<Kind: MainActorResource> {
 
     private func create<Effect>(_ id: Kind.ID, in store: Store<State, Action, Effect>) where State: Mirrored & Codable {
         let events = events
-        let handshakes = Handshakes<Kind> { [weak self, weak store] event, until, reply in
+        let context = Kind.Context { [weak self, weak store] event, condition, outcome in
             guard let self, let store, self.entries[id]?.object != nil else {
-                reply(false)
+                outcome.resume(returning: false)
                 return
             }
             let superseded = self.entries[id]?.pending
             self.entries[id]?.pending = nil
-            superseded?.reply(false)
+            superseded?.outcome.resume(returning: false)
             store.send(events(id, event))
-            self.hold(id, until: until, reply: reply)
+            self.wait(id, until: condition, outcome: outcome)
         }
-        let object = make(id, handshakes)
+        let object = make(id, context)
         let stream = resource.events(of: object)
         registrar.willSet(self, keyPath: \.[id])
         entries[id, default: ResourceEntry()].object = object
@@ -246,7 +224,7 @@ struct ResourceEntry<Kind: MainActorResource> {
         if let object {
             detach(resource.surface(of: object))
         }
-        pending?.reply(false)
+        pending?.outcome.resume(returning: false)
     }
 
     private func apply(_ next: Kind.Props, to id: Kind.ID) {
@@ -255,23 +233,22 @@ struct ResourceEntry<Kind: MainActorResource> {
         }
         entries[id]?.props = next
         resource.apply(next, to: object)
-        if let pending = entries[id]?.pending, case .props(let reached) = pending.until, reached(next) {
+        if let pending = entries[id]?.pending, case .props(let reached) = pending.condition, reached(next) {
             entries[id]?.pending = nil
-            pending.reply(true)
+            pending.outcome.resume(returning: true)
         }
     }
 
-    // kotana-allow: swift-async-not-callbacks the slot keeps a framework's completion, such as AVPictureInPictureControllerDelegate's restore, until it calls it exactly once
-    private func hold(_ id: Kind.ID, until: Handshakes<Kind>.Until, reply: @escaping (Bool) -> Void) {
+    private func wait(_ id: Kind.ID, until condition: Kind.Context.Condition, outcome: Kind.Context.Outcome) {
         guard let object = entries[id]?.object else {
-            reply(false)
+            outcome.resume(returning: false)
             return
         }
         let superseded = entries[id]?.pending
         entries[id]?.pending = nil
-        superseded?.reply(false)
+        superseded?.outcome.resume(returning: false)
         let reached: Bool
-        switch until {
+        switch condition {
         case .props(let asked):
             reached = entries[id]?.props.map(asked) ?? false
         case .surfaceShown:
@@ -279,9 +256,9 @@ struct ResourceEntry<Kind: MainActorResource> {
             reached = entries[id]?.hosts.last.map { isAttached(resource.surface(of: object), to: $0) } ?? false
         }
         if reached {
-            reply(true)
+            outcome.resume(returning: true)
         } else {
-            entries[id]?.pending = (until, reply)
+            entries[id]?.pending = (condition, outcome)
         }
     }
 
@@ -325,9 +302,9 @@ struct ResourceEntry<Kind: MainActorResource> {
         guard attach(surface, to: holder) else {
             return
         }
-        if let pending = entries[id]?.pending, case .surfaceShown = pending.until {
+        if let pending = entries[id]?.pending, case .surfaceShown = pending.condition {
             entries[id]?.pending = nil
-            pending.reply(true)
+            pending.outcome.resume(returning: true)
         }
     }
 
@@ -341,7 +318,7 @@ struct ResourceEntry<Kind: MainActorResource> {
             if let object = entry.object {
                 detach(resource.surface(of: object))
             }
-            entry.pending?.reply(false)
+            entry.pending?.outcome.resume(returning: false)
         }
     }
 }

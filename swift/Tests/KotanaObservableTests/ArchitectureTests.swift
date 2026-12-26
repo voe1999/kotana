@@ -80,7 +80,7 @@ final class Page {
 struct Pages: MainActorResource {
     let made: AsyncStream<Int>.Continuation
 
-    func make(_ id: Int) -> Page {
+    func make(_ id: Int, context: Context) -> Page {
         made.yield(id)
         return Page(id: id)
     }

@@ -1,4 +1,4 @@
-message = "Return a result from an async function instead of passing it to a completion handler: callers await it, errors are thrown, and cancellation reaches the work. A stream of events is an AsyncSequence. A framework protocol requirement that has only a callback form needs the person's approval and a kotana-allow naming the protocol."
+message = "Return a result from an async function instead of passing it to a completion handler: callers await it, errors are thrown, and cancellation reaches the work. A stream of events is an AsyncSequence. A delegate method whose last parameter is a completion handler is implemented in its async form, which returns the value instead: `func pictureInPictureController(_ controller: AVPictureInPictureController) async -> Bool`. A framework protocol requirement that has only a callback form needs the person's approval and a kotana-allow naming the protocol."
 include = ["**/*.swift"]
 
 [pattern]

@@ -80,61 +80,77 @@ extension StageAction {
 final class Replies {
     var seen: [Bool] = []
 
-    func reply(_ value: Bool) {
-        seen.append(value)
+    func ask<Kind: MainActorResource>(_ context: Kind.Context?, sending event: Kind.Event, until condition: Kind.Context.Condition) async {
+        guard let context else {
+            return
+        }
+        let (started, start) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            start.yield()
+            seen.append(await context.send(event, until: condition))
+        }
+        for await _ in started {
+            break
+        }
+    }
+
+    func whenSeen(_ count: Int) async -> [Bool] {
+        while seen.count < count, !Task.isCancelled {
+            await Task.yield()
+        }
+        return seen
     }
 }
 
 @MainActor
-@Test
-func aHandshakeRepliesOnceWhenStateReachesItsPropsOrFalseWhenItsObjectGoes() {
+@Test(.timeLimit(.minutes(1)))
+func aSendReturnsOnceWhenStateReachesItsPropsOrFalseWhenItsObjectGoes() async {
     let store = stage()
     store.send(.open(1))
     let replies = Replies()
-    let screen = store.resource(Screens.self, 1)
-    screen?.handshakes.hold(replies.reply, sending: "restore", until: .props { $0 })
+    let context = store.resource(Screens.self, 1)?.context
+    await replies.ask(context, sending: "restore", until: .props { $0 })
     #expect(store.value.log == ["1: restore"])
     #expect(replies.seen.isEmpty)
     store.send(.expand(true))
     store.send(.expand(false))
     store.send(.expand(true))
-    #expect(replies.seen == [true])
+    #expect(await replies.whenSeen(1) == [true])
 
-    screen?.handshakes.hold(replies.reply, sending: "again", until: .props { $0 })
+    await replies.ask(context, sending: "again", until: .props { $0 })
     #expect(replies.seen == [true, true])
 
-    screen?.handshakes.hold(replies.reply, sending: "first", until: .props { !$0 })
-    screen?.handshakes.hold(replies.reply, sending: "second", until: .props { !$0 })
-    #expect(replies.seen == [true, true, false])
+    await replies.ask(context, sending: "first", until: .props { !$0 })
+    await replies.ask(context, sending: "second", until: .props { !$0 })
+    #expect(await replies.whenSeen(3) == [true, true, false])
     store.send(.close(1))
-    #expect(replies.seen == [true, true, false, false])
-    screen?.handshakes.hold(replies.reply, sending: "late", until: .surfaceShown)
+    #expect(await replies.whenSeen(4) == [true, true, false, false])
+    await replies.ask(context, sending: "late", until: .surfaceShown)
     #expect(replies.seen == [true, true, false, false, false])
     #expect(store.value.log.last == "1: second")
 }
 
 @MainActor
-@Test
-func aPlainMakeGetsHandshakesThatAlwaysReplyFalse() {
+@Test(.timeLimit(.minutes(1)))
+func aContextOutsideAStoreReturnsFalse() async {
     let replies = Replies()
-    let screen = Screens().make(1)
-    screen.handshakes.hold(replies.reply, sending: "restore", until: .surfaceShown)
+    await replies.ask(Screens().make(1, context: Screens.Context()).context, sending: "restore", until: .surfaceShown)
     #expect(replies.seen == [false])
 }
 
 @MainActor
-struct Panels: HandshakingResource {
+struct Panels: MainActorResource {
     @MainActor final class Object {
         let view = NSView()
-        let handshakes: Handshakes<Panels>
+        let context: Panels.Context
 
-        init(handshakes: Handshakes<Panels>) {
-            self.handshakes = handshakes
+        init(context: Panels.Context) {
+            self.context = context
         }
     }
 
-    func make(_ id: Int, handshakes: Handshakes<Panels>) -> Object {
-        Object(handshakes: handshakes)
+    func make(_ id: Int, context: Context) -> Object {
+        Object(context: context)
     }
 
     func events(of panel: Object) -> AsyncStream<String> {
@@ -181,8 +197,8 @@ func window() -> NSWindow {
 }
 
 @MainActor
-@Test
-func theNewestHostInAWindowHoldsTheSurfaceAndItGoesBackWhenThatHostLeaves() {
+@Test(.timeLimit(.minutes(1)))
+func theNewestHostInAWindowHoldsTheSurfaceAndItGoesBackWhenThatHostLeaves() async {
     let store = panels()
     let first = window()
     let second = window()
@@ -200,10 +216,10 @@ func theNewestHostInAWindowHoldsTheSurfaceAndItGoesBackWhenThatHostLeaves() {
     full.removeFromSuperview()
     #expect(surface?.superview == nil)
     let replies = Replies()
-    store.resource(Panels.self, 1)?.handshakes.hold(replies.reply, sending: "restore", until: .surfaceShown)
+    await replies.ask(store.resource(Panels.self, 1)?.context, sending: "restore", until: .surfaceShown)
     #expect(replies.seen.isEmpty)
     second.contentView?.addSubview(mini)
-    #expect(replies.seen == [true])
+    #expect(await replies.whenSeen(1) == [true])
     #expect(store.value.log == ["1: restore"])
     mini.removeFromSuperview()
     #expect(surface?.superview == nil)
@@ -215,8 +231,8 @@ func theNewestHostInAWindowHoldsTheSurfaceAndItGoesBackWhenThatHostLeaves() {
 }
 
 @MainActor
-@Test
-func aSurfaceHandshakeIsAnsweredByTheHostsThatStillAskOnceItsActionIsReduced() {
+@Test(.timeLimit(.minutes(1)))
+func aSendUntilTheSurfaceIsShownAsksTheHostsThatStillWantItOnceItsActionIsReduced() async {
     let store = panels()
     let stage = window()
     let mini = ResourceSurfaceView(store, Panels.self) { $0.shown == nil ? 1 : nil }
@@ -226,14 +242,15 @@ func aSurfaceHandshakeIsAnsweredByTheHostsThatStillAskOnceItsActionIsReduced() {
     let surface = store.resource(Panels.self, 1)?.view
     #expect(surface?.superview === mini)
     let replies = Replies()
-    store.resource(Panels.self, 1)?.handshakes.hold(replies.reply, sending: "expand", until: .surfaceShown)
+    let context = store.resource(Panels.self, 1)?.context
+    await replies.ask(context, sending: "expand", until: .surfaceShown)
     #expect(store.value.shown == 1)
     #expect(surface?.superview == nil)
     #expect(replies.seen.isEmpty)
     stage.contentView?.addSubview(full)
     #expect(surface?.superview === full)
-    #expect(replies.seen == [true])
-    store.resource(Panels.self, 1)?.handshakes.hold(replies.reply, sending: "restore", until: .surfaceShown)
+    #expect(await replies.whenSeen(1) == [true])
+    await replies.ask(context, sending: "restore", until: .surfaceShown)
     #expect(replies.seen == [true, true])
 }
 
@@ -261,14 +278,12 @@ func aHostFollowsTheIdItReadsFromState() async {
 
 @MainActor
 @Test(.timeLimit(.minutes(1)))
-func aStoreThatGoesRepliesFalseToItsHandshakes() async {
+func aStoreThatGoesReturnsFalseToTheSendsWaitingOnIt() async {
     let replies = Replies()
     var store: Store<Stage, StageAction, Never>? = stage()
     store?.send(.open(1))
-    store?.resource(Screens.self, 1)?.handshakes.hold(replies.reply, sending: "restore", until: .surfaceShown)
+    await replies.ask(store?.resource(Screens.self, 1)?.context, sending: "restore", until: .surfaceShown)
+    #expect(replies.seen.isEmpty)
     store = nil
-    while replies.seen.isEmpty, !Task.isCancelled {
-        await Task.yield()
-    }
-    #expect(replies.seen == [false])
+    #expect(await replies.whenSeen(1) == [false])
 }

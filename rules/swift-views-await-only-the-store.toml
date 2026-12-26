@@ -9,6 +9,7 @@ regex = '\bawait\b'
 unless = '^[^\n]*\bawait[ \t]+(?:\w+\.)*send[ \t]*\((?:[^()\n]|\((?:[^()\n]|\([^()\n]*\))*\))*\)[ \t]*\.finished\b[ \t)}]*$'
 lang = "swift"
 within = "class_declaration"
+marker_unless = '\bclass\s+\w+(?:<[^>\n]*>)?\s*:\s*NSObject\b'
 marker = '\b(?:struct|enum)\s+\w+(?:<[^>\n]*>)?\s*:[^{]*\b(?:View|App|Scene|ViewModifier|Commands|ToolbarContent|CustomizableToolbarContent|TableRowContent|\w+Representable)\b|\bextension\s+(?:SwiftUI\.)?(?:View|Scene|App|ViewModifier|ToolbarContent)\b|\bclass\s+\w+(?:<[^>\n]*>)?\s*:\s*(?:UIKit\.|AppKit\.)?(?:UI|NS)\w+'
 
 [[example]]
@@ -21,5 +22,6 @@ bad = [
 ]
 good = [
   "struct NoteList: View {\n  @Environment(NotesStore.self) private var store\n  var body: some View {\n    List {}\n      .refreshable { await store.send(.refresh).finished }\n  }\n}",
+  "struct Players: MainActorResource {\n  final class Object: NSObject, AVPictureInPictureControllerDelegate {\n    let context: Players.Context\n    func pictureInPictureController(_ controller: AVPictureInPictureController) async -> Bool {\n      await context.send(.restoreRequested, until: .surfaceShown)\n    }\n  }\n}",
   "struct Reload: Effects {\n  func perform(_ work: Work, send: Send<Action>) async {\n    await send(.loaded(await client.notes()))\n  }\n}",
 ]
