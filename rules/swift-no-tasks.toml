@@ -2,6 +2,7 @@ message = "App code starts no Task: async work is an effect the store runs, owns
 include = ["**/*.swift"]
 exclude = ["**/*Tests/**", "**/Tests/**", "**/*Tests.swift", "**/*TestSupport/**"]
 deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26.0", visionOS = "26.0", macCatalyst = "26.0" }
+depends_on = ["SwiftUI", "UIKit", "AppKit", "WatchKit", "KotanaObservable"]
 
 [pattern]
 regex = '\bTask[ \t]*(?:<[^>\n]*>)?[ \t]*(?:\{|\(|\.[ \t]*(?:init|detached|immediate|immediateDetached)\b)|\btypealias[ \t]+\w+[ \t]*=[ \t]*Task\b|(?m)(?:[)}\]]|^)[ \t]*\.task[ \t]*(?:\{|\([ \t]*(?:\)|id[ \t]*:|priority[ \t]*:|name[ \t]*:|executorPreference[ \t]*:))'

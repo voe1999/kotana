@@ -32,6 +32,7 @@ mod signal_checks;
 mod signals;
 mod source;
 mod string_literals;
+mod swift_modules;
 mod text_checks;
 mod text_tables;
 mod unique_names;

@@ -2,6 +2,7 @@ message = "A view does no async work of its own. In an async closure a framework
 include = ["**/*.swift"]
 exclude = ["**/*Tests/**", "**/Tests/**", "**/*Tests.swift", "**/*TestSupport/**"]
 deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26.0", visionOS = "26.0", macCatalyst = "26.0" }
+depends_on = ["SwiftUI", "UIKit", "AppKit", "WatchKit", "KotanaObservable"]
 
 [pattern]
 regex = '\bawait\b'

@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use crate::deployment::nearest;
 use crate::source::Project;
+use crate::swift_modules::SwiftModules;
 
 const RUNTIME_SECTIONS: &[&str] = &["dependencies", "peerDependencies", "optionalDependencies"];
 const DEVELOPMENT_SECTION: &str = "devDependencies";
@@ -18,6 +19,8 @@ struct Package {
 pub(crate) struct PackageDependencies {
     packages: BTreeMap<String, Package>,
     governed: BTreeMap<Vec<String>, (BTreeSet<String>, Regex)>,
+    swift: SwiftModules,
+    swift_governed: BTreeMap<Vec<String>, BTreeSet<String>>,
 }
 
 impl PackageDependencies {
@@ -40,11 +43,15 @@ impl PackageDependencies {
         let mut dependencies = PackageDependencies {
             packages,
             governed: BTreeMap::new(),
+            swift: SwiftModules::read(project, paths),
+            swift_governed: BTreeMap::new(),
         };
         for list in lists {
             if !dependencies.governed.contains_key(list) {
                 let governed = dependencies.reached_from(list);
                 dependencies.governed.insert(list.clone(), (governed, import_of(list)));
+                let importing = dependencies.swift.importing(list);
+                dependencies.swift_governed.insert(list.clone(), importing);
             }
         }
         dependencies
@@ -78,6 +85,12 @@ impl PackageDependencies {
     }
 
     pub(crate) fn governs(&self, path: &str, text: &str, list: &[String]) -> bool {
+        if path.ends_with(".swift") {
+            return self
+                .swift_governed
+                .get(list)
+                .is_some_and(|governed| self.swift.holds(governed, path));
+        }
         let Some((governed, import)) = self.governed.get(list) else {
             return false;
         };

@@ -2,6 +2,7 @@ message = "A media, capture or call session is a resource the store owns, made f
 include = ["**/*.swift"]
 exclude = ["**/*Tests/**", "**/Tests/**", "**/*Tests.swift", "**/*TestSupport/**"]
 deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26.0", visionOS = "26.0", macCatalyst = "26.0" }
+depends_on = ["SwiftUI", "UIKit", "AppKit", "WatchKit", "KotanaObservable"]
 
 [pattern]
 regex = '\b(?:AVPlayer|AVQueuePlayer|AVPlayerLooper|AVPlayerLayer|AVPictureInPictureController|AVAudioEngine|AVAudioPlayer|AVAudioRecorder|AVCaptureSession|AVCaptureMultiCamSession|CXProvider|CXCallController)\s*\(|\bMPNowPlayingInfoCenter\s*\.\s*default\s*\(|\bMPRemoteCommandCenter\s*\.\s*shared\s*\(|\b(?:AVPictureInPictureControllerDelegate|AVPlayerViewControllerDelegate|CXProviderDelegate|AVAudioPlayerDelegate|AVAudioRecorderDelegate)\b'

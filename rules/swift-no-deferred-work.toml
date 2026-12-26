@@ -2,6 +2,7 @@ message = "Nothing is queued to run later on its own: no async or sync block on 
 include = ["**/*.swift"]
 exclude = ["**/*Tests/**", "**/Tests/**", "**/*Tests.swift", "**/*TestSupport/**"]
 deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26.0", visionOS = "26.0", macCatalyst = "26.0" }
+depends_on = ["SwiftUI", "UIKit", "AppKit", "WatchKit", "KotanaObservable"]
 
 [pattern]
 regex = '\.[ \t]*(?:async|sync|asyncAndWait)[ \t]*(?:\{|\([ \t]*(?:group|qos|flags|execute)[ \t]*:)|\bDispatchQueue[ \t]*\.[ \t]*(?:global|concurrentPerform)\b|\b(?:DispatchGroup|DispatchWorkItem|OperationQueue|BlockOperation)\b|\bRunLoop[ \t]*\.[ \t]*\w+[ \t]*\.[ \t]*perform\b|\bCFRunLoopPerformBlock\b'

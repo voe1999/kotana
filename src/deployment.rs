@@ -143,7 +143,7 @@ fn parent(path: &str) -> &str {
     path.rfind('/').map_or("", |slash| &path[..slash])
 }
 
-fn project_directory(path: &str) -> Option<String> {
+pub(crate) fn project_directory(path: &str) -> Option<String> {
     let name = file_name(path);
     if name == "project.pbxproj" && parent(path).ends_with(".xcodeproj") {
         return Some(parent(parent(path)).to_string());

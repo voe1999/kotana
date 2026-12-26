@@ -18,7 +18,7 @@ unlisted = "error"
 
 [layers.units]
 source = "src/source.rs"
-readers = "src/{comments,declared_names,deployment,doc_comments,imports,package_dependencies,readable_text,function_shapes,rust_modules,script_aliases,string_literals}.rs"
+readers = "src/{comments,declared_names,deployment,doc_comments,imports,package_dependencies,readable_text,function_shapes,rust_modules,script_aliases,string_literals,swift_modules}.rs"
 findings = "src/finding.rs"
 rules = "src/{rule,rule_file,pattern_file,text_tables,unit_tables,native_rules,presets,builtin_rules}.rs"
 outline = "src/{outline,signals}.rs"

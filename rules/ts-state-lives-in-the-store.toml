@@ -1,5 +1,6 @@
 message = "All state lives in the one Redux Toolkit store, server data and forms included: fetch with RTK Query or createAsyncThunk, keep form fields in a slice, and model a state machine as a union in a slice. Do not add a second home for state such as MobX, Valtio, Jotai, Recoil, Zustand, signals, another query cache, a form library or a state-machine actor."
 include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
+depends_on = ["react", "redux", "@reduxjs/toolkit", "react-redux"]
 
 [pattern]
 regex = '''(?:\bfrom|\bimport|\brequire\s*\()\s*['"](?:mobx(?:-react(?:-lite)?|-state-tree)?|valtio|jotai|recoil|zustand|@preact/signals(?:-core|-react)?|@tanstack/(?:react|vue|solid|svelte|angular)-query|@tanstack/(?:react-)?store|swr|react-hook-form|formik|xstate|@xstate/[\w-]+|nanostores|@nanostores/[\w-]+|effector|@legendapp/state|@effect-atom/[\w-]+)(?:/[^'"]*)?['"]'''

@@ -1,6 +1,7 @@
 message = "App state is one @Mirrored, Codable struct in KotanaObservable's Store, `let store = Store(AppState(), reduce: reduce, effects: LiveEffects())`, whose effects conform to Effects: views read store.state, whose mirror updates a view only when a field it read has changed, and change it with store.send(_:). Mark a field whose type is @Mirrored, or a Rows of @Mirrored rows, with @Nested. No @Observable, ObservableObject or hand-written Observable type of your own; code that needs a stream of changes reads Observations over store.state."
 include = ["**/*.swift"]
 deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26.0", visionOS = "26.0", macCatalyst = "26.0" }
+depends_on = ["SwiftUI", "UIKit", "AppKit", "WatchKit", "KotanaObservable"]
 
 [pattern]
 regex = '@Observable\b|\bObservableObject\b|@Published\b|@StateObject\b|@ObservedObject\b|@EnvironmentObject\b|\bObservationRegistrar\b|@ObservationTracked\b|@ObservationIgnored\b|\b(?:class|struct|enum|actor|extension)[ \t]+[\w.]+(?:<[^>\n]*>)?[ \t]*:[^{\n]*\bObservable\b'

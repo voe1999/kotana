@@ -1,6 +1,7 @@
 message = "All state lives in the store, view state included: a view reads store.state and calls store.send(_:) for every change, with no @State, @Binding, @Bindable, @AppStorage, @SceneStorage, @Query or fetch request of its own. The app's root keeps the store in a `let` and passes it through .environment(store); a control takes a binding built from the store in the view that shows it, such as store.binding(\\.query, send: Action.queryChanged). A value SwiftUI hands out only through a binding and that cannot be saved, such as a ScrollPosition, is a Transient field in state. What the framework tracks during a gesture or for focus stays in @GestureState and @FocusState."
 include = ["**/*.swift"]
 deployment_target = { iOS = "26.0", macOS = "26.0", tvOS = "26.0", watchOS = "26.0", visionOS = "26.0", macCatalyst = "26.0" }
+depends_on = ["SwiftUI", "UIKit", "AppKit", "WatchKit", "KotanaObservable"]
 
 [pattern]
 regex = '@(?:State|Binding|Bindable|AppStorage|SceneStorage|Query|FetchRequest|SectionedFetchRequest)\b'
