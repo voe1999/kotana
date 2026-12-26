@@ -206,12 +206,20 @@ impl SourceFile {
     }
 
     pub(crate) fn is_generated(&self) -> bool {
-        self.text.lines().take(GENERATED_HEADER_LINES).any(|line| {
-            let line = line.trim_start();
-            let comment = ["//", "/*", "*", "#"].iter().any(|start| line.starts_with(start));
-            let line = line.to_lowercase();
-            comment && GENERATED_MARKERS.iter().any(|marker| line.contains(marker))
-        })
+        self.generated_marker().is_some()
+    }
+
+    pub(crate) fn generated_marker(&self) -> Option<(usize, &str)> {
+        self.text
+            .lines()
+            .take(GENERATED_HEADER_LINES)
+            .enumerate()
+            .map(|(index, line)| (index + 1, line.trim()))
+            .find(|(_, line)| {
+                let comment = ["//", "/*", "*", "#"].iter().any(|start| line.starts_with(start));
+                let line = line.to_lowercase();
+                comment && GENERATED_MARKERS.iter().any(|marker| line.contains(marker))
+            })
     }
 }
 

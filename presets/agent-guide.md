@@ -11,7 +11,7 @@ This repository's conventions are checks. kotana's built-in rules apply to every
 
 - Run `kotana check`. Exit 0 is clean, 1 means findings, 2 means a broken rule.
 - Each finding names its rule and the fix. Change the code to follow the message.
-- Never add a `kotana-allow` on your own. If you think a rule is wrong for a line, ask the person; only when they say so, put `kotana-allow: <rule-id> <reason>` in a comment on that line or above it (above its attributes and doc comment is fine), with their reason. `kotana allows` lists every allow, and the person reviews it.
+- Never add a `kotana-allow` on your own. If you think a rule is wrong for a line, ask the person; only when they say so, put `kotana-allow: <rule-id> <reason>` in a comment on that line or above it (above its attributes and doc comment is fine), with their reason. `kotana allows` lists every allow and every file left unchecked for a generated marker, and the person reviews it.
 - Never narrow a rule's `include`, widen its `exclude`, loosen its pattern or delete it to silence a finding, never mark code `linguist-vendored` or `linguist-generated` in `.gitattributes` or add a generated marker unless a tool generated it. The built-in rules cannot be changed; if one is wrong in general, tell the person.
 - Run the native linters too; `kotana rules` lists what they and kotana enforce.
 - To review a branch, run `kotana map --since main`: it lists only the declarations added and removed.

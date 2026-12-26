@@ -456,4 +456,20 @@ fn the_swift_state_rules_wait_for_os_26() {
         );
     let outcome = fixture.kotana(&["check"]);
     assert_eq!(state_findings(&outcome), Vec::<String>::new(), "{}", outcome.stdout);
+    let note = outcome
+        .stderr
+        .lines()
+        .find(|line| line.starts_with("not applied: "))
+        .unwrap_or_default();
+    assert!(
+        note.starts_with("not applied: `.` declares iOS 18.0, macOS 15.0, so 2 file(s) there are not checked by "),
+        "{}",
+        outcome.stderr
+    );
+    assert!(
+        note.contains("swift-classes-hold-no-state") && note.contains("swift-views-hold-no-state"),
+        "{note}"
+    );
+    let scoped = fixture.kotana(&["check", "Sources/App/Views.swift"]);
+    assert!(!scoped.stderr.contains("not applied"), "{}", scoped.stderr);
 }

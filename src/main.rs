@@ -214,9 +214,30 @@ fn run_check_command(project: &Project, paths: &[PathBuf]) -> Result<ExitCode> {
     for finding in &report.findings {
         say!("{}", finding.render());
     }
+    for skipped in &report.undeployed {
+        let directory = if skipped.directory.is_empty() {
+            "."
+        } else {
+            &skipped.directory
+        };
+        let rules = skipped.rules.join(", ");
+        let (declared, needed) = if skipped.declared.is_empty() {
+            ("no deployment target".to_string(), "one")
+        } else {
+            (skipped.declared.join(", "), "a newer one")
+        };
+        eprintln!(
+            "not applied: `{directory}` declares {declared}, so {} file(s) there are not checked by {} rule(s) that need {needed}: {rules}",
+            skipped.files,
+            skipped.rules.len()
+        );
+    }
     let mut summary = format!("{} finding(s) from {} rule(s)", report.findings.len(), rules.len());
     if report.allowed > 0 {
         summary.push_str(&format!(", {} allowed inline", report.allowed));
+    }
+    if report.generated > 0 {
+        summary.push_str(&format!(", {} generated file(s) not checked", report.generated));
     }
     eprintln!("{summary}");
     Ok(if !report.rule_errors.is_empty() {
@@ -295,6 +316,7 @@ fn print_rule(project: &Project, id: &str) -> Result<ExitCode> {
 fn list_allows(project: &Project) -> Result<ExitCode> {
     let directives = AllowDirectives::new();
     let mut total = 0;
+    let mut generated = Vec::new();
     for path in project.checked_paths() {
         let Some(file) = project.read(&path) else {
             continue;
@@ -303,6 +325,12 @@ fn list_allows(project: &Project) -> Result<ExitCode> {
             total += 1;
             say!("{path}:{line}: [{rule}] {reason}");
         }
+        if let Some((line, marker)) = file.generated_marker() {
+            generated.push(format!("{path}:{line}: [generated] not checked: {marker}"));
+        }
+    }
+    for line in &generated {
+        say!("{line}");
     }
     let not_ours = project.not_ours();
     for entry in &not_ours {
@@ -313,7 +341,11 @@ fn list_allows(project: &Project) -> Result<ExitCode> {
             entry.pattern
         );
     }
-    eprintln!("{total} allow(s), {} path pattern(s) not checked", not_ours.len());
+    let mut summary = format!("{total} allow(s), {} path pattern(s) not checked", not_ours.len());
+    if !generated.is_empty() {
+        summary.push_str(&format!(", {} generated file(s) not checked", generated.len()));
+    }
+    eprintln!("{summary}");
     Ok(ExitCode::SUCCESS)
 }
 

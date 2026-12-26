@@ -80,6 +80,21 @@ pub(crate) fn meets(declared: &Targets, minimums: &Targets) -> bool {
             .all(|(platform, version)| minimums.get(platform).is_some_and(|minimum| version >= minimum))
 }
 
+pub(crate) fn short_of(declared: Option<&Targets>, minimums: &Targets) -> Vec<String> {
+    declared
+        .into_iter()
+        .flatten()
+        .filter(|(platform, version)| minimums.get(platform).is_none_or(|minimum| *version < minimum))
+        .map(|(platform, version)| {
+            let name = PLATFORM_NAMES
+                .iter()
+                .find(|(_, known)| known == platform)
+                .map_or("", |(name, _)| name);
+            format!("{name} {}.{}", version.0, version.1)
+        })
+        .collect()
+}
+
 pub(crate) struct DeploymentTargets {
     by_directory: BTreeMap<String, Targets>,
 }
@@ -110,6 +125,10 @@ impl DeploymentTargets {
             }
         }
         DeploymentTargets { by_directory }
+    }
+
+    pub(crate) fn directory_of(&self, path: &str) -> &str {
+        nearest(&self.by_directory, path).unwrap_or_default()
     }
 
     pub(crate) fn of(&self, path: &str) -> Option<&Targets> {

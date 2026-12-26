@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
 
-use crate::deployment::{DeploymentTargets, meets};
+use crate::deployment::{DeploymentTargets, meets, short_of};
 use crate::file_checks::{allowed_names_present, check_paths, check_source};
 use crate::finding::{AllowDirectives, AllowState, Finding};
 use crate::layers::check_dependencies;
@@ -22,6 +22,22 @@ pub(crate) struct CheckReport {
     pub findings: Vec<Finding>,
     pub rule_errors: Vec<String>,
     pub allowed: usize,
+    pub generated: usize,
+    pub undeployed: Vec<Undeployed>,
+}
+
+pub(crate) struct Undeployed {
+    pub directory: String,
+    pub declared: Vec<String>,
+    pub rules: Vec<String>,
+    pub files: usize,
+}
+
+#[derive(Default)]
+struct Shortfall<'rules> {
+    declared: BTreeSet<String>,
+    rules: BTreeSet<&'rules str>,
+    files: BTreeSet<String>,
 }
 
 pub(crate) fn prove(rule: &Rule, directives: &AllowDirectives) -> Vec<String> {
@@ -127,7 +143,10 @@ pub(crate) fn run_check(project: &Project, rules: &[Rule], scope: &Scope) -> Res
         files_seen,
         allowed_names_seen,
         loaded,
+        generated,
+        shortfalls,
     } = check_each_file(project, &source_rules, &paths, &directives, &existing, &context);
+    let undeployed = undeployed_in(shortfalls, scope);
     for rule in rules {
         let in_scope = |finding: &Finding| match scope {
             Scope::Everything => true,
@@ -174,7 +193,22 @@ pub(crate) fn run_check(project: &Project, rules: &[Rule], scope: &Scope) -> Res
         findings,
         rule_errors,
         allowed,
+        generated,
+        undeployed,
     })
+}
+
+fn undeployed_in(shortfalls: BTreeMap<String, Shortfall>, scope: &Scope) -> Vec<Undeployed> {
+    shortfalls
+        .into_iter()
+        .filter(|_| matches!(scope, Scope::Everything))
+        .map(|(directory, shortfall)| Undeployed {
+            directory,
+            declared: shortfall.declared.into_iter().collect(),
+            rules: shortfall.rules.into_iter().map(str::to_string).collect(),
+            files: shortfall.files.len(),
+        })
+        .collect()
 }
 
 struct ProjectContext<'read> {
@@ -191,6 +225,19 @@ impl ProjectContext<'_> {
         })
     }
 
+    fn shortfall(&self, rule: &Rule, path: &str) -> (String, Vec<String>) {
+        let declared = self.deployments.and_then(|deployments| deployments.of(path));
+        let directory = self
+            .deployments
+            .map_or("", |deployments| deployments.directory_of(path));
+        let short = rule
+            .deployment_target
+            .as_ref()
+            .map(|minimums| short_of(declared, minimums))
+            .unwrap_or_default();
+        (directory.to_string(), short)
+    }
+
     fn depends(&self, rule: &Rule, file: &SourceFile) -> bool {
         rule.depends_on.is_empty()
             || self
@@ -204,6 +251,8 @@ struct FilePass<'rules> {
     files_seen: BTreeSet<&'rules str>,
     allowed_names_seen: BTreeSet<(&'rules str, String)>,
     loaded: BTreeMap<String, SourceFile>,
+    generated: usize,
+    shortfalls: BTreeMap<String, Shortfall<'rules>>,
 }
 
 fn check_each_file<'rules>(
@@ -219,24 +268,33 @@ fn check_each_file<'rules>(
         files_seen: BTreeSet::new(),
         allowed_names_seen: BTreeSet::new(),
         loaded: BTreeMap::new(),
+        generated: 0,
+        shortfalls: BTreeMap::new(),
     };
     for path in paths {
-        let governing: Vec<&'rules Rule> = source_rules
+        if !source_rules.iter().any(|rule| rule.governs(path)) {
+            continue;
+        }
+        let Some(file) = project.read(path) else {
+            continue;
+        };
+        if file.is_generated() {
+            pass.generated += 1;
+            continue;
+        }
+        let (governing, waiting): (Vec<&'rules Rule>, Vec<&'rules Rule>) = source_rules
             .iter()
             .copied()
             .filter(|rule| rule.governs(path))
-            .filter(|rule| context.deployed(rule, path))
-            .collect();
-        if governing.is_empty() {
-            continue;
-        }
-        let Some(file) = project.read(path).filter(|file| !file.is_generated()) else {
-            continue;
-        };
-        let governing: Vec<&'rules Rule> = governing
-            .into_iter()
             .filter(|rule| context.depends(rule, &file))
-            .collect();
+            .partition(|rule| context.deployed(rule, path));
+        for rule in waiting {
+            let (directory, declared) = context.shortfall(rule, path);
+            let shortfall = pass.shortfalls.entry(directory).or_default();
+            shortfall.declared.extend(declared);
+            shortfall.rules.insert(rule.id.as_str());
+            shortfall.files.insert(path.clone());
+        }
         if governing.is_empty() {
             continue;
         }

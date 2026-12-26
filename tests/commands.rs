@@ -17,6 +17,25 @@ fn a_generated_file_is_neither_checked_nor_mapped() {
         .write("src/peer.ts", "export class Peer {}\n");
     let outcome = fixture.kotana(&["check"]);
     assert_eq!(outcome.code, 0, "{}", outcome.stdout);
+    assert!(
+        outcome.stderr.contains(", 2 generated file(s) not checked"),
+        "{}",
+        outcome.stderr
+    );
+    let allows = fixture.kotana(&["allows"]);
+    assert_eq!(
+        allows.stdout,
+        "src/bindings.ts:1: [generated] not checked: // Code generated from schema.json.\nsrc/lib.rs:1: [generated] not checked: // @generated\n",
+        "{}",
+        allows.stderr
+    );
+    assert!(
+        allows
+            .stderr
+            .contains("0 allow(s), 0 path pattern(s) not checked, 2 generated file(s) not checked"),
+        "{}",
+        allows.stderr
+    );
     let map = fixture.kotana(&["map"]);
     fixture.write(
         "src/notes.ts",
