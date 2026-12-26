@@ -1,6 +1,7 @@
 message = "A store update cannot be a Transition: react-redux reads the store with useSyncExternalStore, so React renders a dispatch as a blocking update even inside startTransition, and <ViewTransition> does not animate it. To animate a change, read it with `useDeferredValue(useSelector(select))`: the deferred render is a Transition. Pick the animation from state with the `enter`, `exit` and `update` props instead of addTransitionType."
 include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
 exclude = ["**/*.d.ts"]
+depends_on = ["react", "redux", "@reduxjs/toolkit", "react-redux"]
 
 [pattern]
 regex = '\b(?:startTransition|addTransitionType)\s*\(\s*[^)\s]'

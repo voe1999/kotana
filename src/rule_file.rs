@@ -44,6 +44,8 @@ struct RuleFile {
     #[serde(default, deserialize_with = "one_or_many")]
     exclude: Vec<String>,
     deployment_target: Option<BTreeMap<String, String>>,
+    #[serde(default, deserialize_with = "one_or_many")]
+    depends_on: Vec<String>,
     #[serde(default)]
     example: Vec<ExampleFile>,
     names: Option<NamesFile>,
@@ -213,6 +215,12 @@ pub(crate) fn parse_rule(id: &str, source_path: &str, text: &str) -> Result<Rule
     if deployment_target.is_some() && !check.reads_each_file() {
         bail!("`deployment_target` works only with a check that reads each file on its own");
     }
+    if !file.depends_on.is_empty() && !check.reads_each_file() {
+        bail!("`depends_on` works only with a check that reads each file on its own");
+    }
+    if file.depends_on.iter().any(|package| package.trim().is_empty()) {
+        bail!("`depends_on` names packages, such as \"react\"; an entry is empty");
+    }
     Ok(Rule {
         id: id.to_string(),
         message: file.message,
@@ -225,6 +233,7 @@ pub(crate) fn parse_rule(id: &str, source_path: &str, text: &str) -> Result<Rule
         },
         exclude: compile_globs(&file.exclude)?,
         deployment_target,
+        depends_on: file.depends_on,
         examples,
         check,
     })

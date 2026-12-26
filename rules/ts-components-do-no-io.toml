@@ -1,6 +1,7 @@
 message = "A component does no I/O: no fetch, HTTP client, WebSocket, EventSource or XMLHttpRequest, and no localStorage, sessionStorage, indexedDB or document.cookie. It reads the store and dispatches. Load and send data with RTK Query or createAsyncThunk, hold a socket in RTK Query's onCacheEntryAdded or listener middleware, persist state from listener middleware and read it back through configureStore's `preloadedState`."
 include = ["**/*.{tsx,jsx}"]
 exclude = ["**/*.test.*", "**/*.spec.*", "**/*.e2e.*", "**/__tests__/**", "**/tests/**", "**/test/**", "**/e2e/**"]
+depends_on = ["react", "redux", "@reduxjs/toolkit", "react-redux"]
 
 [pattern]
 regex = '''\bfetch\s*\(|\bnew\s+(?:WebSocket|EventSource|XMLHttpRequest)\b|\b(?:localStorage|sessionStorage|indexedDB)\b|\bdocument\.cookie\b|(?:\bfrom|\bimport|\brequire\s*\()\s*['"](?:axios|ky|ofetch|got|superagent)(?:/[^'"]*)?['"]'''

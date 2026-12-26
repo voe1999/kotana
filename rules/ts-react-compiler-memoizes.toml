@@ -1,6 +1,7 @@
 message = "React Compiler memoizes components and hooks: turn it on (babel-plugin-react-compiler, or your framework's reactCompiler option) and drop useMemo, useCallback and memo. Memoize derived store data with createSelector."
 include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
 exclude = ["**/*.d.ts"]
+depends_on = ["react", "redux", "@reduxjs/toolkit", "react-redux"]
 
 [pattern]
 regex = '\buse(?:Memo|Callback)\s*[<(]|\bmemo\s*[<(]'

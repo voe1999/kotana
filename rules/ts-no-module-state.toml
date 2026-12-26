@@ -1,6 +1,7 @@
 message = "State lives in the store, not in a module: no top-level `let` or `var`, and no empty Map or Set behind a top-level `const` to fill later. A module is shared by every render, test and server request, so its state leaks between them. Keep the value in a slice; a cache belongs to RTK Query or to a listener."
 include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
 exclude = ["**/*.d.ts", "**/*.test.*", "**/*.spec.*", "**/*.e2e.*", "**/__tests__/**", "**/tests/**", "**/test/**", "**/e2e/**"]
+depends_on = ["react", "redux", "@reduxjs/toolkit", "react-redux"]
 
 [pattern]
 regex = '(?m)^(?:export[ \t]+)?(?:let|var)[ \t]|^(?:export[ \t]+)?const[ \t]+\w+(?:[ \t]*:[^=\n]*)?[ \t]*=[ \t]*new[ \t]+(?:Map|Set|WeakMap|WeakSet)\b[^(\n]*\(\s*\)'

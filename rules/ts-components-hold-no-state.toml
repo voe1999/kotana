@@ -1,5 +1,6 @@
 message = "All state lives in the store, component state included: a component reads the store with useSelector and dispatches an action for every change with useDispatch, both from react-redux. No useState, useReducer, useActionState, useOptimistic, useTransition, useFormStatus or class component state; an input's value comes from the store and its onChange dispatches, and a pending request is slice state. A ref holds a DOM node or an object a ref callback hands it, so it starts as `useRef(null)`, and a parent changes a child through the store, not through methods the child exposes with useImperativeHandle."
 include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
+depends_on = ["react", "redux", "@reduxjs/toolkit", "react-redux"]
 
 [pattern]
 regex = '\buse(?:State|Reducer|ActionState|Optimistic|Transition|FormStatus|ImperativeHandle)\s*[<(]|\bthis\.setState\s*\(|\buseRef\b[^(\n]*\('

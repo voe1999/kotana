@@ -1,6 +1,7 @@
 message = "Use current React: pass `ref` as a prop instead of forwardRef, render `<Context value>` instead of `<Context.Provider>`, read a context with `use(Context)`, type refs as RefObject, render <title> and <meta> instead of react-helmet, give props default parameters instead of defaultProps, type them with TypeScript instead of prop-types, test with Testing Library instead of react-test-renderer, and pass data and callbacks as props instead of reading or cloning children with Children and cloneElement. createRef is the class form of useRef."
 include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
 exclude = ["**/*.d.ts"]
+depends_on = ["react", "redux", "@reduxjs/toolkit", "react-redux"]
 
 [pattern]
 regex = '''\bforwardRef\s*[<(]|\bChildren\.(?:map|forEach|count|only|toArray)\s*\(|\bcloneElement\s*\(|\bcreateRef\s*[<(]|<\s*(?:\w+\.)*\w*Context\.Provider\b|\buseContext\s*[<(]|\bMutableRefObject\b|\buseFormState\s*[<(]|\.(?:defaultProps|propTypes)\s*=|(?:\bfrom|\bimport|\brequire\s*\()\s*['"](?:react-test-renderer|react-helmet(?:-async)?|prop-types)(?:/[^'"]*)?['"]'''

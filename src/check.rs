@@ -6,6 +6,7 @@ use crate::deployment::{DeploymentTargets, meets};
 use crate::file_checks::{allowed_names_present, check_paths, check_source};
 use crate::finding::{AllowDirectives, AllowState, Finding};
 use crate::layers::check_dependencies;
+use crate::package_dependencies::PackageDependencies;
 use crate::rule::{Check, Rule, SignalsCheck};
 use crate::signal_checks::check_signals;
 use crate::source::{Project, SourceFile, SyntaxTree, example_extension, under_any};
@@ -102,6 +103,20 @@ pub(crate) fn run_check(project: &Project, rules: &[Rule], scope: &Scope) -> Res
         .iter()
         .any(|rule| rule.deployment_target.is_some())
         .then(|| DeploymentTargets::read(project, &all_paths));
+    let packages = source_rules.iter().any(|rule| !rule.depends_on.is_empty()).then(|| {
+        PackageDependencies::read(
+            project,
+            &all_paths,
+            source_rules
+                .iter()
+                .map(|rule| &rule.depends_on)
+                .filter(|list| !list.is_empty()),
+        )
+    });
+    let context = ProjectContext {
+        deployments: deployments.as_ref(),
+        packages: packages.as_ref(),
+    };
     let existing: Vec<String> = if rules.iter().any(|rule| matches!(rule.check, Check::Exists(_))) {
         project.relative_paths()
     } else {
@@ -112,7 +127,7 @@ pub(crate) fn run_check(project: &Project, rules: &[Rule], scope: &Scope) -> Res
         files_seen,
         allowed_names_seen,
         loaded,
-    } = check_each_file(project, &source_rules, &paths, &directives, &existing, &deployments);
+    } = check_each_file(project, &source_rules, &paths, &directives, &existing, &context);
     for rule in rules {
         let in_scope = |finding: &Finding| match scope {
             Scope::Everything => true,
@@ -162,13 +177,26 @@ pub(crate) fn run_check(project: &Project, rules: &[Rule], scope: &Scope) -> Res
     })
 }
 
-fn deployed_at_least(rule: &Rule, deployments: Option<&DeploymentTargets>, path: &str) -> bool {
-    let Some(minimums) = &rule.deployment_target else {
-        return true;
-    };
-    deployments
-        .and_then(|deployments| deployments.of(path))
-        .is_some_and(|declared| meets(declared, minimums))
+struct ProjectContext<'read> {
+    deployments: Option<&'read DeploymentTargets>,
+    packages: Option<&'read PackageDependencies>,
+}
+
+impl ProjectContext<'_> {
+    fn deployed(&self, rule: &Rule, path: &str) -> bool {
+        rule.deployment_target.as_ref().is_none_or(|minimums| {
+            self.deployments
+                .and_then(|deployments| deployments.of(path))
+                .is_some_and(|declared| meets(declared, minimums))
+        })
+    }
+
+    fn depends(&self, rule: &Rule, file: &SourceFile) -> bool {
+        rule.depends_on.is_empty()
+            || self
+                .packages
+                .is_some_and(|packages| packages.governs(&file.path, &file.text, &rule.depends_on))
+    }
 }
 
 struct FilePass<'rules> {
@@ -184,7 +212,7 @@ fn check_each_file<'rules>(
     paths: &[String],
     directives: &AllowDirectives,
     existing: &[String],
-    deployments: &Option<DeploymentTargets>,
+    context: &ProjectContext,
 ) -> FilePass<'rules> {
     let mut pass = FilePass {
         findings: Vec::new(),
@@ -197,7 +225,7 @@ fn check_each_file<'rules>(
             .iter()
             .copied()
             .filter(|rule| rule.governs(path))
-            .filter(|rule| deployed_at_least(rule, deployments.as_ref(), path))
+            .filter(|rule| context.deployed(rule, path))
             .collect();
         if governing.is_empty() {
             continue;
@@ -205,6 +233,13 @@ fn check_each_file<'rules>(
         let Some(file) = project.read(path).filter(|file| !file.is_generated()) else {
             continue;
         };
+        let governing: Vec<&'rules Rule> = governing
+            .into_iter()
+            .filter(|rule| context.depends(rule, &file))
+            .collect();
+        if governing.is_empty() {
+            continue;
+        }
         let tree = file.parse();
         for rule in governing {
             pass.files_seen.insert(rule.id.as_str());

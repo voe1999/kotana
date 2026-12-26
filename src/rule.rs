@@ -82,6 +82,7 @@ pub(crate) struct Rule {
     pub include: Option<GlobSet>,
     pub exclude: GlobSet,
     pub deployment_target: Option<Targets>,
+    pub depends_on: Vec<String>,
     pub examples: Vec<Example>,
     pub check: Check,
 }

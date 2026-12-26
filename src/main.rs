@@ -20,6 +20,7 @@ mod manifests;
 mod map;
 mod native_rules;
 mod outline;
+mod package_dependencies;
 mod pattern_file;
 mod presets;
 mod readable_text;

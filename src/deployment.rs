@@ -117,7 +117,7 @@ impl DeploymentTargets {
     }
 }
 
-fn nearest<'map>(by_directory: &'map BTreeMap<String, Targets>, path: &str) -> Option<&'map str> {
+pub(crate) fn nearest<'map, Value>(by_directory: &'map BTreeMap<String, Value>, path: &str) -> Option<&'map str> {
     let mut directory = path;
     while let Some(slash) = directory.rfind('/') {
         directory = &directory[..slash];

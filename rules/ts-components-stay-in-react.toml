@@ -1,6 +1,7 @@
 message = "A component reaches the page through React: no document.getElementById or querySelector, no assignment to location, and no flushSync. Read an element through a ref, navigate with the router's navigate or Link, and let React schedule its renders. The entry file finds the root element where it mounts it: `createRoot(document.getElementById(\"root\")!).render(<App />)`."
 include = ["**/*.{tsx,jsx}"]
 exclude = ["**/*.test.*", "**/*.spec.*", "**/*.e2e.*", "**/__tests__/**", "**/tests/**", "**/test/**", "**/e2e/**"]
+depends_on = ["react", "redux", "@reduxjs/toolkit", "react-redux"]
 
 [pattern]
 regex = '\bdocument\.(?:getElementById|getElementsBy\w+|querySelector(?:All)?)\s*\(|\b(?:window|document)\.location(?:\.href)?\s*=[^=]|\blocation\.href\s*=[^=]|\blocation\.(?:assign|replace)\s*\(|\bflushSync\s*\('

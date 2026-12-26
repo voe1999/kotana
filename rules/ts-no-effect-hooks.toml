@@ -1,6 +1,7 @@
 message = "No effects: useEffect, useLayoutEffect, useInsertionEffect and useEffectEvent are banned, and so are the hook kits that wrap them. Derive values during render, handle events in event handlers, and reset a subtree with `key`. Load data with RTK Query hooks; react to actions, sockets, timers and browser events in listener middleware or RTK Query's onCacheEntryAdded; wire a DOM node in a ref callback that returns its cleanup, or on a Fragment ref; render <title> and <meta> where they belong."
 include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
 exclude = ["**/*.d.ts"]
+depends_on = ["react", "redux", "@reduxjs/toolkit", "react-redux"]
 
 [pattern]
 regex = '''\buse(?:Layout|Insertion)?Effect(?:Event)?\s*[<(]|(?:\bfrom|\bimport|\brequire\s*\()\s*['"](?:react-use|usehooks-ts|ahooks|@uidotdev/usehooks|@react-hookz/web)(?:/[^'"]*)?['"]'''

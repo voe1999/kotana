@@ -287,10 +287,17 @@ fn app(fixture: &Fixture) -> &Fixture {
         .write("Package.swift", PACKAGE)
         .write("Sources/App/Logic.swift", LOGIC)
         .write("Sources/App/Views.swift", VIEWS)
+        .write("web/package.json", WEB_PACKAGE)
         .write("web/src/notes.ts", WEB_SLICE)
         .write("web/src/Search.tsx", WEB_VIEW)
         .write("web/src/Slides.tsx", WEB_SLIDES)
 }
+
+const WEB_PACKAGE: &str = r#"{
+  "name": "web",
+  "dependencies": { "@reduxjs/toolkit": "2.17.0", "react": "19.3.1", "react-redux": "9.3.3" }
+}
+"#;
 
 #[test]
 fn an_app_whose_state_all_goes_through_one_store_passes_the_state_rules() {

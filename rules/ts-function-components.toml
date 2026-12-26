@@ -1,6 +1,7 @@
 message = "Write components as functions. A class component's componentDidMount, componentDidUpdate and componentWillUnmount are effects under another name, and setState is state outside the store. For an error boundary, render ErrorBoundary from react-error-boundary."
 include = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
 exclude = ["**/*.d.ts"]
+depends_on = ["react", "redux", "@reduxjs/toolkit", "react-redux"]
 
 [pattern]
 regex = '\bextends\s+(?:React\.)?(?:Pure)?Component\b'
