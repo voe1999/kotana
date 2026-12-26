@@ -15,7 +15,7 @@
     private var current: State
     private let reducer: (inout State, Action) -> [Effect]
     private let plan: (Effect) -> Plan
-    private let resources: [ObjectIdentifier: ResourceSlot<State, Action>]
+    private let resources: [ResourceKey: ResourceSlot<State, Action>]
     private let images: Images
     // kotana-allow: swift-classes-hold-no-state actions sent while reducing wait here for the current one
     private var queued: [(Action, Completion)] = []
@@ -24,7 +24,7 @@
     // kotana-allow: swift-classes-hold-no-state the store owns its effects' tasks to cancel them
     private var running: [Int: Task<Void, Never>] = [:]
     // kotana-allow: swift-classes-hold-no-state which running effect holds each key
-    private var keyed: [AnyHashable: Int] = [:]
+    private var keyed: [AnyHashable: (effect: Int, isStopped: Bool)] = [:]
     // kotana-allow: swift-classes-hold-no-state the sends waiting for each running effect to finish
     private var waiting: [Int: [Completion]] = [:]
     // kotana-allow: swift-classes-hold-no-state numbers effects so a finished one clears only its own key
@@ -66,9 +66,11 @@
         current = state
         reducer = reduce
         self.plan = plan
-        self.resources = Dictionary(resources.map { ($0.kind, $0.slot()) }) { first, _ in first }
+        let listed = Dictionary(grouping: resources, by: \.key)
+        self.resources = listed.compactMapValues { $0.first?.slot() }
         self.images = Images(images)
         StoreCheck.state(state)
+        StoreCheck.repeated(listed.values.filter { $0.count > 1 }.compactMap(\.first?.label).sorted())
         syncResources()
     }
 
@@ -115,7 +117,7 @@
     }
 
     public func resource<Kind: MainActorResource>(_ kind: Kind.Type, _ id: Kind.ID) -> Kind.Object? {
-        guard let slot = resources[ObjectIdentifier(kind)] as? ResourceSlotOf<State, Action, Kind> else {
+        guard let slot = resources[ResourceKey(ObjectIdentifier(kind))] as? ResourceSlotOf<State, Action, Kind> else {
             return nil
         }
         return slot[id]
@@ -126,7 +128,7 @@
     }
 
     func resource(slot kind: ObjectIdentifier) -> ResourceSlot<State, Action>? {
-        resources[kind]
+        resources[ResourceKey(kind)]
     }
 
     private func syncResources() {
@@ -142,10 +144,10 @@
         case .replace(let key, let work):
             launch(work, key: key, after: stop(key), for: completion)
         case .keep(let key, let work):
-            if let id = keyed[key] {
-                wait(completion, on: id)
+            if let holder = keyed[key], !holder.isStopped {
+                wait(completion, on: holder.effect)
             } else {
-                launch(work, key: key, after: nil, for: completion)
+                launch(work, key: key, after: stop(key), for: completion)
             }
         case .stop(let key):
             stop(key)
@@ -154,10 +156,13 @@
 
     @discardableResult
     private func stop(_ key: AnyHashable) -> Task<Void, Never>? {
-        guard let id = keyed.removeValue(forKey: key), let task = running[id] else {
+        guard let holder = keyed[key], let task = running[holder.effect] else {
             return nil
         }
-        task.cancel()
+        if !holder.isStopped {
+            task.cancel()
+            keyed[key] = (holder.effect, true)
+        }
         return task
     }
 
@@ -170,12 +175,12 @@
         let id = nextEffect
         nextEffect += 1
         if let key {
-            keyed[key] = id
+            keyed[key] = (id, false)
         }
         wait(completion, on: id)
         let send = Send<Action>(
             { [weak self] action in self?.send(action) },
-            resource: { [weak self] kind, id in self?.resources[kind]?.object(for: id) },
+            resource: { [weak self] kind, id in self?.resources[ResourceKey(kind)]?.object(for: id) },
             images: images
         )
         // kotana-allow: swift-no-tasks the store runs each effect in a task it owns and cancels
@@ -190,7 +195,7 @@
 
     private func finished(_ id: Int, key: AnyHashable?) {
         running[id] = nil
-        if let key, keyed[key] == id {
+        if let key, keyed[key]?.effect == id {
             keyed[key] = nil
         }
         for completion in waiting.removeValue(forKey: id) ?? [] {

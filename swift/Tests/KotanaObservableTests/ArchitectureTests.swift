@@ -182,6 +182,15 @@ extension Box: Equatable {
 
 final class Findings: Sendable {
     let (stream, add) = AsyncStream.makeStream(of: String.self)
+
+    func collected() async -> [String] {
+        add.finish()
+        var seen: [String] = []
+        for await finding in stream {
+            seen.append(finding)
+        }
+        return seen
+    }
 }
 
 @MainActor
@@ -193,11 +202,7 @@ func theStoreReportsObjectsInStateAndClosuresInActions() async {
         store.send(.plain(URL(filePath: "/")))
         store.send(.callback({}))
     }
-    findings.add.finish()
-    var seen: [String] = []
-    for await finding in findings.stream {
-        seen.append(finding)
-    }
+    let seen = await findings.collected()
     #expect(seen.count == 2)
     #expect(seen.first?.hasPrefix("state.box holds an object") == true)
     #expect(seen.last?.hasPrefix("action.callback holds a closure") == true)

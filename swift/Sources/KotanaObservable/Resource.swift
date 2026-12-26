@@ -60,9 +60,26 @@ extension HandshakingResource {
     }
 }
 
-public struct Resources<State, Action: Sendable> {
+struct ResourceKey: Hashable {
     let kind: ObjectIdentifier
+    let name: String
+
+    init(_ kind: ObjectIdentifier, name: String = "") {
+        self.kind = kind
+        self.name = name
+    }
+}
+
+public struct Resources<State, Action: Sendable> {
+    let key: ResourceKey
+    let label: String
     let slot: @MainActor () -> ResourceSlot<State, Action>
+
+    init(_ key: ResourceKey, label: String, slot: @escaping @MainActor () -> ResourceSlot<State, Action>) {
+        self.key = key
+        self.label = label
+        self.slot = slot
+    }
 
     @MainActor public static func resource<Kind: MainActorResource>(
         _ resource: Kind,
@@ -105,7 +122,7 @@ public struct Resources<State, Action: Sendable> {
         events: @escaping (Kind.ID, Kind.Event) -> Action,
         make: @escaping (Kind.ID, Handshakes<Kind>) -> Kind.Object
     ) -> Resources {
-        Resources(kind: ObjectIdentifier(Kind.self)) {
+        Resources(ResourceKey(ObjectIdentifier(Kind.self)), label: String(reflecting: Kind.self)) {
             ResourceSlotOf(resource, ids: ids, props: props, events: events, make: make)
         }
     }

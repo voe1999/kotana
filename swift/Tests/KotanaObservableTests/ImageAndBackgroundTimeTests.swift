@@ -98,7 +98,7 @@ enum SaveAction: Sendable {
 }
 
 @MainActor
-func saver(_ grants: Grants) -> Store<Saves, SaveAction, Never> {
+func saver(_ grants: Grants, names: [String] = ["save"]) -> Store<Saves, SaveAction, Never> {
     Store(
         Saves(),
         reduce: { saves, action in
@@ -112,15 +112,15 @@ func saver(_ grants: Grants) -> Store<Saves, SaveAction, Never> {
             }
             return []
         },
-        resources: [
+        resources: names.map { name in
             .backgroundTime(
-                "save",
+                name,
                 while: { $0.pending > 0 },
                 expired: .backgroundTimeExpired,
                 begin: grants.begin,
                 end: grants.end
-            ),
-        ]
+            )
+        }
     )
 }
 
@@ -175,4 +175,19 @@ func aStoreThatGoesEndsTheBackgroundTimeItHeld() async {
         await Task.yield()
     }
     #expect(grants.ended == [1])
+}
+
+@MainActor
+@Test
+func eachNamedBackgroundTimeIsHeldOnItsOwnAndARepeatedNameIsReported() async {
+    let grants = Grants()
+    let findings = Findings()
+    StoreCheck.$report.withValue({ findings.add.yield($0) }) {
+        let store = saver(grants, names: ["save", "upload", "save"])
+        store.send(.start)
+        #expect(grants.begun.sorted() == ["save", "upload"])
+        store.send(.finish)
+        #expect(grants.ended.sorted() == [1, 2])
+    }
+    #expect(await findings.collected() == ["resources lists background time \"save\" more than once; the store keeps the first and drops the rest"])
 }

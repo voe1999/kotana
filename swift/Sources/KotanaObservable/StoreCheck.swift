@@ -19,6 +19,12 @@ public enum StoreCheck {
         #endif
     }
 
+    static func repeated(_ resources: [String]) {
+        #if DEBUG
+        deliver(resources.map { "resources lists \($0) more than once; the store keeps the first and drops the rest" })
+        #endif
+    }
+
     private static let valueModules = ["Swift.String", "Foundation.", "CoreFoundation.", "CoreGraphics.", "SwiftUI.", "_StringProcessing."]
 
     private static func walk(_ value: Any, path: String, objects: Bool, into findings: inout [String], depth: Int) {

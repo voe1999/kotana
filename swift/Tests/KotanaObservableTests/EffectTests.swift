@@ -137,6 +137,24 @@ func aReplacingEffectStartsOnlyAfterTheOneItReplacesHasStopped() async {
 }
 
 @MainActor
+@Test(.timeLimit(.minutes(1)), arguments: [FeedAction.subscribe("news"), .follow("news")])
+func anEffectStartsOnlyAfterAStoppedOneUnderItsKeyHasEnded(_ restart: FeedAction) async {
+    let wire = Wire(lingers: true)
+    let store = feedStore(wire)
+    store.send(.subscribe("news"))
+    #expect(await wire.next(2) == ["started news", "following news"])
+    store.send(.unfollow("news"))
+    store.send(restart)
+    store.send(.fetch("probe"))
+    let beforeRelease = await wire.next(2)
+    #expect(beforeRelease.sorted() == ["fetched probe", "stopping news"])
+    wire.release.yield()
+    let afterRelease = await wire.next(3)
+    #expect(afterRelease == ["stopped news", "started news", "following news"])
+    #expect(store.value.lines == ["news 1", "news 2", "probe fetched", "news 1", "news 2"])
+}
+
+@MainActor
 @Test(.timeLimit(.minutes(1)))
 func anEffectStoppedInTheBatchThatStartsItNeverStarts() async {
     let wire = Wire()

@@ -6,7 +6,8 @@ extension Resources {
         begin: @escaping @MainActor (String, @escaping @MainActor @Sendable () -> Void) -> Int?,
         end: @escaping @MainActor (Int) -> Void
     ) -> Resources {
-        Resources(kind: ObjectIdentifier(BackgroundTimeSlot<State, Action>.self)) {
+        let key = ResourceKey(ObjectIdentifier(BackgroundTimeSlot<State, Action>.self), name: name)
+        return Resources(key, label: "background time \"\(name)\"") {
             BackgroundTimeSlot(name: name, needed: needed, expired: expired, begin: begin, end: end)
         }
     }
