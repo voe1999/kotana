@@ -101,23 +101,18 @@ pub(crate) struct DeploymentTargets {
 
 impl DeploymentTargets {
     pub(crate) fn read(project: &Project, paths: &[String]) -> DeploymentTargets {
-        let mut by_directory: BTreeMap<String, Targets> = paths
+        let manifests = manifests(project, paths);
+        let mut by_directory: BTreeMap<String, Targets> = manifests
             .iter()
-            .filter_map(|path| project_directory(path))
+            .filter_map(Manifest::directory)
             .map(|directory| (directory, Targets::new()))
             .collect();
-        for path in paths {
-            let Some(kind) = manifest_kind(path) else {
-                continue;
-            };
-            let Some(directory) = nearest(&by_directory, path).map(str::to_string) else {
-                continue;
-            };
-            let Ok(text) = std::fs::read_to_string(project.root.join(path)) else {
+        for manifest in &manifests {
+            let Some(directory) = nearest(&by_directory, &manifest.path).map(str::to_string) else {
                 continue;
             };
             let targets = by_directory.entry(directory).or_default();
-            for (platform, version) in declared_in(kind, &text) {
+            for (platform, version) in declared_in(manifest.kind, &manifest.text) {
                 targets
                     .entry(platform)
                     .and_modify(|lowest| *lowest = (*lowest).min(version))
@@ -162,16 +157,12 @@ fn parent(path: &str) -> &str {
     path.rfind('/').map_or("", |slash| &path[..slash])
 }
 
-pub(crate) fn project_directory(path: &str) -> Option<String> {
+fn project_directory(path: &str) -> Option<String> {
     let name = file_name(path);
     if name == "project.pbxproj" && parent(path).ends_with(".xcodeproj") {
         return Some(parent(parent(path)).to_string());
     }
-    let is_manifest = name == "Package.swift"
-        || (name.starts_with("Package@swift-") && name.ends_with(".swift"))
-        || name == "project.yml"
-        || name == "Project.swift";
-    is_manifest.then(|| parent(path).to_string())
+    (name == "project.yml" || described_by(name).is_some()).then(|| parent(path).to_string())
 }
 
 fn manifest_kind(path: &str) -> Option<ManifestKind> {
@@ -180,11 +171,68 @@ fn manifest_kind(path: &str) -> Option<ManifestKind> {
         Some(ManifestKind::BuildSettings)
     } else if name == "project.yml" {
         Some(ManifestKind::XcodeGen)
-    } else if project_directory(path).is_some() {
+    } else if described_by(name).is_some() {
         Some(ManifestKind::SwiftManifest)
     } else {
         None
     }
+}
+
+const PACKAGE_DESCRIPTION: &str = "PackageDescription";
+const PROJECT_DESCRIPTION: &str = "ProjectDescription";
+
+fn described_by(name: &str) -> Option<&'static str> {
+    if name == "Package.swift" || (name.starts_with("Package@swift-") && name.ends_with(".swift")) {
+        Some(PACKAGE_DESCRIPTION)
+    } else if name == "Project.swift" {
+        Some(PROJECT_DESCRIPTION)
+    } else {
+        None
+    }
+}
+
+static DESCRIPTION_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)^[ \t]*(?:@\w+[ \t]+)*import[ \t]+(PackageDescription|ProjectDescription)").expect("static regex")
+});
+
+fn imports_description(text: &str, description: &str) -> bool {
+    DESCRIPTION_IMPORT
+        .captures_iter(text)
+        .any(|capture| &capture[1] == description)
+}
+
+pub(crate) struct Manifest {
+    pub path: String,
+    kind: ManifestKind,
+    text: String,
+}
+
+impl Manifest {
+    pub(crate) fn directory(&self) -> Option<String> {
+        project_directory(&self.path)
+    }
+
+    pub(crate) fn describes_a_package(&self) -> bool {
+        described_by(file_name(&self.path)) == Some(PACKAGE_DESCRIPTION)
+    }
+}
+
+pub(crate) fn manifests(project: &Project, paths: &[String]) -> Vec<Manifest> {
+    paths
+        .iter()
+        .filter_map(|path| {
+            let kind = manifest_kind(path)?;
+            let text = std::fs::read_to_string(project.root.join(path)).ok()?;
+            let named_like_one = described_by(file_name(path));
+            named_like_one
+                .is_none_or(|description| imports_description(&text, description))
+                .then(|| Manifest {
+                    path: path.clone(),
+                    kind,
+                    text,
+                })
+        })
+        .collect()
 }
 
 static BUILD_SETTING: LazyLock<Regex> = LazyLock::new(|| {

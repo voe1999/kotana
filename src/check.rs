@@ -54,6 +54,9 @@ pub(crate) fn prove(rule: &Rule, directives: &AllowDirectives) -> Vec<String> {
             }) else {
                 return Vec::new();
             };
+            if !rule.recognizes(&path, code) {
+                return Vec::new();
+            }
             let existing: Vec<String> = example.files.iter().chain([&path]).cloned().collect();
             let file = SourceFile::new(path, code.to_string());
             match &rule.check {
@@ -285,7 +288,7 @@ fn check_each_file<'rules>(
         let (governing, waiting): (Vec<&'rules Rule>, Vec<&'rules Rule>) = source_rules
             .iter()
             .copied()
-            .filter(|rule| rule.governs(path))
+            .filter(|rule| rule.governs(path) && rule.recognizes(path, &file.text))
             .filter(|rule| context.depends(rule, &file))
             .partition(|rule| context.deployed(rule, path));
         for rule in waiting {

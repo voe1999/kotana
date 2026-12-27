@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ast_grep_core::Pattern;
 use ast_grep_core::matcher::KindMatcher;
 use ast_grep_language::SupportLang;
-use globset::GlobSet;
+use globset::{GlobMatcher, GlobSet};
 use regex::Regex;
 use serde::Deserialize;
 
@@ -83,6 +83,7 @@ pub(crate) struct Rule {
     pub exclude: GlobSet,
     pub deployment_target: Option<Targets>,
     pub depends_on: Vec<String>,
+    pub containing: Vec<(GlobMatcher, Regex)>,
     pub examples: Vec<Example>,
     pub check: Check,
 }
@@ -288,5 +289,12 @@ impl Rule {
             Some(include) => include.is_match(path),
             None => crate::source::language_of_path(path).is_some(),
         }
+    }
+
+    pub(crate) fn recognizes(&self, path: &str, text: &str) -> bool {
+        self.containing
+            .iter()
+            .filter(|(glob, _)| glob.is_match(path))
+            .all(|(_, held)| held.is_match(text))
     }
 }

@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::deployment::{nearest, project_directory};
+use crate::deployment::{manifests, nearest};
 use crate::source::Project;
 
 static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
@@ -29,15 +29,16 @@ pub(crate) struct SwiftModules {
 
 impl SwiftModules {
     pub(crate) fn read(project: &Project, paths: &[String]) -> SwiftModules {
-        let projects: BTreeMap<String, ()> = paths
+        let manifests = manifests(project, paths);
+        let projects: BTreeMap<String, ()> = manifests
             .iter()
-            .filter_map(|path| project_directory(path))
+            .filter_map(|manifest| manifest.directory())
             .map(|directory| (directory, ()))
             .collect();
-        let packages = paths
+        let packages = manifests
             .iter()
-            .filter(|path| is_package_manifest(path))
-            .map(|path| parent(path).to_string())
+            .filter(|manifest| manifest.describes_a_package())
+            .map(|manifest| parent(&manifest.path).to_string())
             .collect();
         let mut modules = SwiftModules {
             packages,
@@ -104,9 +105,4 @@ impl SwiftModules {
 
 fn parent(path: &str) -> &str {
     path.rfind('/').map_or("", |slash| &path[..slash])
-}
-
-fn is_package_manifest(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    name == "Package.swift" || (name.starts_with("Package@swift-") && name.ends_with(".swift"))
 }

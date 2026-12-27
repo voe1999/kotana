@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use globset::{Glob, GlobBuilder, GlobMatcher, GlobSet, GlobSetBuilder};
 use regex::Regex;
 use serde::Deserialize;
 
@@ -46,6 +46,8 @@ struct RuleFile {
     deployment_target: Option<BTreeMap<String, String>>,
     #[serde(default, deserialize_with = "one_or_many")]
     depends_on: Vec<String>,
+    #[serde(default)]
+    containing: BTreeMap<String, String>,
     #[serde(default)]
     example: Vec<ExampleFile>,
     names: Option<NamesFile>,
@@ -221,6 +223,7 @@ pub(crate) fn parse_rule(id: &str, source_path: &str, text: &str) -> Result<Rule
     if file.depends_on.iter().any(|package| package.trim().is_empty()) {
         bail!("`depends_on` names packages, such as \"react\"; an entry is empty");
     }
+    let containing = compile_containing(&file.containing, &check)?;
     Ok(Rule {
         id: id.to_string(),
         message: file.message,
@@ -234,9 +237,19 @@ pub(crate) fn parse_rule(id: &str, source_path: &str, text: &str) -> Result<Rule
         exclude: compile_globs(&file.exclude)?,
         deployment_target,
         depends_on: file.depends_on,
+        containing,
         examples,
         check,
     })
+}
+
+fn compile_containing(held: &BTreeMap<String, String>, check: &Check) -> Result<Vec<(GlobMatcher, Regex)>> {
+    if !held.is_empty() && !check.reads_each_file() {
+        bail!("`containing` works only with a check that reads each file on its own");
+    }
+    held.iter()
+        .map(|(glob, text)| Ok((compile_glob(glob)?.compile_matcher(), Regex::new(text)?)))
+        .collect()
 }
 
 fn compile_examples(examples: Vec<ExampleFile>, check: &Check) -> Result<Vec<Example>> {
@@ -303,14 +316,17 @@ fn compile_regexes(sources: &[String]) -> Result<Vec<Regex>> {
         .collect()
 }
 
+fn compile_glob(glob: &str) -> Result<Glob> {
+    GlobBuilder::new(glob)
+        .literal_separator(true)
+        .build()
+        .with_context(|| format!("bad glob `{glob}`"))
+}
+
 pub(crate) fn compile_globs(globs: &[String]) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
     for glob in globs {
-        let compiled = GlobBuilder::new(glob)
-            .literal_separator(true)
-            .build()
-            .with_context(|| format!("bad glob `{glob}`"))?;
-        builder.add(compiled);
+        builder.add(compile_glob(glob)?);
     }
     Ok(builder.build()?)
 }

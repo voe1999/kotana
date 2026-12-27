@@ -173,6 +173,33 @@ fn the_swift_state_rules_govern_the_modules_an_app_runs() {
     );
 }
 
+#[test]
+fn a_source_file_named_like_a_manifest_starts_no_module() {
+    let fixture = Fixture::new();
+    fixture
+        .write(
+            "Mac/Mac.xcodeproj/project.pbxproj",
+            "MACOSX_DEPLOYMENT_TARGET = 26.0;\n",
+        )
+        .write("Mac/Sources/Windows/Main.swift", "import AppKit\n")
+        .write(
+            "Mac/Sources/Models/Project.swift",
+            "struct Project: Hashable {\n    let name: String\n}\n",
+        )
+        .write("Mac/Sources/Models/Reader.swift", LINE_READER);
+    let outcome = fixture.kotana(&["check"]);
+    assert_eq!(
+        findings_of(&outcome, SWIFT_STATE_RULES),
+        [
+            "Mac/Sources/Models/Reader.swift:13 swift-no-tasks",
+            "Mac/Sources/Models/Reader.swift:4 swift-classes-hold-no-state",
+            "Mac/Sources/Models/Reader.swift:8 swift-actors-are-effect-state",
+        ],
+        "{}",
+        outcome.stdout
+    );
+}
+
 fn findings_of(outcome: &Outcome, rules: &[&str]) -> Vec<String> {
     let mut found: Vec<String> = rules
         .iter()
