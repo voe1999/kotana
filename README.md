@@ -593,23 +593,80 @@ The reason is required; an allow without one still fails. `kotana allows` lists 
 
 ## CI
 
-Install a pinned release and run the check. In GitHub Actions:
+`kotana check` needs only its binary and the repository's files, so any CI can run it: GitHub Actions on hosted or self-hosted runners, GitLab CI, Forgejo or Gitea Actions, Woodpecker, Buildkite, Jenkins, or a machine of your own. Keep the pinned version and the install in one script in the repository, such as `scripts/kotana.sh`:
 
-```yaml
-- name: Install kotana
-  run: curl -fsSL https://github.com/voe1999/kotana/releases/download/v3.1.0/kotana-x86_64-unknown-linux-musl.tar.gz | sudo tar -xz -C /usr/local/bin kotana
-- run: kotana check
+```sh
+#!/bin/sh
+set -eu
+version=v3.1.0
+case "$(uname -sm)" in
+    "Darwin arm64") target=aarch64-apple-darwin ;;
+    "Linux x86_64") target=x86_64-unknown-linux-musl ;;
+    "Linux aarch64" | "Linux arm64") target=aarch64-unknown-linux-musl ;;
+    *) echo "kotana has no release build for $(uname -sm)" >&2; exit 2 ;;
+esac
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/kotana"
+binary="$cache/kotana-$version"
+if [ ! -x "$binary" ]; then
+    mkdir -p "$cache"
+    unpacked=$(mktemp -d "$cache/unpack.XXXXXX")
+    curl -fsSL "https://github.com/voe1999/kotana/releases/download/$version/kotana-$target.tar.gz" | tar -xz -C "$unpacked" kotana
+    mv "$unpacked/kotana" "$binary"
+    rmdir "$unpacked"
+fi
+exec "$binary" "$@"
 ```
 
-Pin the version, so a new release cannot change what CI enforces; a new version's built-in rules can find more, so fix those findings in the change that upgrades it. `kotana check` exits 1 on findings and 2 on a broken rule. It also fails when `.kotana/baseline.json`, from a version before 1.0, is still in the repository. `kotana map --since` needs the base revision in the clone, so check out with `fetch-depth: 0` to use it.
+The script passes its arguments to that version of kotana, and needs `sh`, `curl` and `tar`, no `sudo`. It downloads the binary once for each version: a hosted runner starts empty and downloads it in every job, and a self-hosted runner or your own machine keeps it. The CI job is then one command, on any system:
+
+```sh
+scripts/kotana.sh check
+```
+
+In GitHub Actions that is a `run:` step after the checkout. With `runs-on: ubuntu-latest` it uses the plan's minutes; with `runs-on: self-hosted` it runs on a machine you registered as a runner and uses none. A self-hosted runner runs whatever a workflow tells it to, so keep it to private repositories and to `push` events, away from pull requests from forks.
+
+Call the same script from the commit hook and the agent hooks below, so one `version=` line pins what all of them enforce. A new release cannot then change the gate, and since a new version's built-in rules can find more, fix those findings in the change that raises the version. `kotana check` exits 1 on findings and 2 on a broken rule. It also fails when `.kotana/baseline.json`, from a version before 1.0, is still in the repository. `kotana map --since` needs the base revision in the clone, so check out with full history (`fetch-depth: 0` in GitHub Actions) to use it.
+
+Make the job a required status check of the main branch, in the host's branch protection. That is the one gate nobody skips: the hooks below give the findings sooner, and each of them can be skipped.
 
 ## Hooks
 
-After an agent edits a file, check that file. For a Claude Code `PostToolUse` hook on `Edit|Write`, exit 2 sends the findings back to the agent:
+Three hooks bring the findings forward, from the push to the commit, to the end of an agent's turn, to the edit itself. The first works for every agent and person; the other two are written for Claude Code, in `.claude/settings.json`:
 
-```sh
-file=$(jq -r '.tool_input.file_path // empty'); [ -n "$file" ] || exit 0
-kotana check "$file" 1>&2 || exit 2
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      { "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kotana-edit.sh" }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kotana-stop.sh" }] }
+    ]
+  }
+}
 ```
 
-Run the full `kotana check` before a commit and in CI, together with the native linters. Use `kotana map --since main` to review the names and signatures a change adds.
+- Before a commit, check the repository. Put the hook in a directory the repository tracks, such as `.githooks/pre-commit`, and turn it on in each clone with `git config core.hooksPath .githooks`. `git commit --no-verify` skips it.
+
+  ```sh
+  #!/bin/sh
+  exec scripts/kotana.sh check
+  ```
+
+- Before an agent finishes, check the repository. In a Claude Code `Stop` hook, exit 2 keeps the agent working and hands it the findings. Claude Code ends the turn anyway after eight such refusals in a row with no tool call between them, and does not run the hook when the person interrupts.
+
+  ```sh
+  #!/bin/sh
+  cd "$CLAUDE_PROJECT_DIR" && scripts/kotana.sh check 1>&2 || exit 2
+  ```
+
+- After an agent edits a file, check that file. In a Claude Code `PostToolUse` hook, exit 2 sends the findings back to the agent; the edit has already happened. The `case` line passes over files the agent writes outside the repository.
+
+  ```sh
+  #!/bin/sh
+  file=$(jq -r '.tool_input.file_path // empty')
+  case "$file" in "$CLAUDE_PROJECT_DIR"/*) ;; *) exit 0 ;; esac
+  cd "$CLAUDE_PROJECT_DIR" && scripts/kotana.sh check "$file" 1>&2 || exit 2
+  ```
+
+Run the native linters at the same three points and in CI. Use `kotana map --since main` to review the names and signatures a change adds.
